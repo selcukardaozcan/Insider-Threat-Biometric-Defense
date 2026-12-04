@@ -24,6 +24,14 @@ echo "[*] Proje dizini algılandı: $PROJECT_DIR"
 mkdir -p /var/log/insider_defense
 rm -f "$SOCK"
 
+# Export lightweight zero-PyTorch edge model bundle (~220 KB) so daemon uses <50MB RAM and boots in seconds
+EDGE_NPZ="$PROJECT_DIR/checkpoints/edge_models.npz"
+LSTM_PT="$PROJECT_DIR/checkpoints/lstm_anomaly_model.pt"
+if [ ! -f "$EDGE_NPZ" ] || [ "$LSTM_PT" -nt "$EDGE_NPZ" ]; then
+    echo "[*] Edge NumPy model paketi dışa aktarılıyor (sıfır PyTorch bellek yükü)..."
+    "$PROJECT_DIR/venv/bin/python3" "$PROJECT_DIR/scripts/export_edge_models.py"
+fi
+
 # Render portable unit file with detected repository path
 sed "s|/opt/insider_defense|$PROJECT_DIR|g" "$TEMPLATE" > "$TARGET"
 chmod 644 "$TARGET"

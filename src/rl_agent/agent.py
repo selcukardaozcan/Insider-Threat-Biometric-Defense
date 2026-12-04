@@ -51,11 +51,13 @@ class LightweightPPOPolicy:
 
 
 class DefenseAgent:
-    def __init__(self, checkpoint_path: Optional[str] = None):
+    def __init__(self, checkpoint_path: Optional[str] = None, preloaded_model=None):
         self.checkpoint_path = checkpoint_path
-        self.model = None
+        self.model = preloaded_model
 
-        if checkpoint_path and os.path.exists(checkpoint_path):
+        if self.model is not None:
+            print("[+] Loaded Edge NumPy PPO policy (zero-PyTorch runtime).")
+        elif checkpoint_path and os.path.exists(checkpoint_path):
             # 1) Fast lightweight PyTorch load directly from SB3 .zip (no SB3/gym/pandas bloat)
             try:
                 import torch

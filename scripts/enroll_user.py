@@ -258,6 +258,13 @@ def train_personalized_model(X: np.ndarray, y: np.ndarray, core_flights: np.ndar
     torch.save(model.state_dict(), save_path)
     print(f"[+] Kişiselleştirilmiş model kaydedildi: {save_path}")
 
+    # Automatically export lightweight Zero-PyTorch Edge archive for systemd daemon
+    try:
+        from scripts.export_edge_models import export_edge_bundle
+        export_edge_bundle(lstm_ckpt=save_path)
+    except Exception as e:
+        print(f"[!] Edge bundle export atlandı: {e}")
+
     # Instant sanity check on 3 scenarios
     normal_sample = np.random.choice(core_flights, size=15, replace=True).tolist()
     pause_sample = normal_sample.copy()

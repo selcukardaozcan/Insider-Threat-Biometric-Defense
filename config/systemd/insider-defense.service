@@ -16,12 +16,12 @@ Environment=PYTHONUNBUFFERED=1
 Environment=OMP_NUM_THREADS=1
 Environment=MKL_NUM_THREADS=1
 
-# Resource limits (Non-functional Requirements: CPU <= 5%, 7/24 stability)
+# Resource limits (Non-functional Requirements: CPU <= 5%, Memory < 512MB, 7/24 stability)
 CPUAccounting=yes
 MemoryAccounting=yes
 CPUQuota=5%
-MemoryHigh=1024M
-MemoryMax=1536M
+MemoryHigh=256M
+MemoryMax=512M
 LimitNOFILE=65535
 
 # Security hardening (Ubuntu/Debian compatible with iptables, SIGKILL & /var/log)

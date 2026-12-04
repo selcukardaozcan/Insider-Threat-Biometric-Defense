@@ -14,7 +14,6 @@ import numpy as np
 from typing import Dict, Any
 
 from src.feature_extraction.extractor import FeatureExtractor
-from src.models.lstm_detector import KeystrokeLSTMDetector
 from src.rl_agent.agent import DefenseAgent
 from src.defense.firewall import FirewallManager
 from src.defense.session_manager import SessionManager
@@ -31,30 +30,39 @@ class DefenseOrchestrator:
             window_size=self.config.get("feature_extraction", {}).get("window_size", 30),
             min_keys=min_keys
         )
-        self.device = "cuda" if (self.config.get("model", {}).get("device") == "cuda" and False) else "cpu"
+        self.device = "cpu"
 
-        # Initialize PyTorch LSTM Anomaly Detector
         base_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
-        self.lstm = KeystrokeLSTMDetector()
-        lstm_ckpt = self.config.get("model", {}).get("lstm", {}).get("checkpoint_path")
-        if lstm_ckpt and not os.path.isabs(lstm_ckpt):
-            lstm_ckpt = os.path.join(base_dir, lstm_ckpt)
+        edge_npz = os.path.join(base_dir, "checkpoints", "edge_models.npz")
 
-        if lstm_ckpt and os.path.exists(lstm_ckpt):
-            try:
-                import torch
-                self.lstm.load_state_dict(torch.load(lstm_ckpt, map_location=self.device))
-                print(f"[+] Loaded LSTM weights from {lstm_ckpt}")
-            except Exception as e:
-                print(f"[!] Warning: Could not load LSTM checkpoint: {e}")
+        if os.path.exists(edge_npz):
+            # Ultra-lightweight Zero-PyTorch Edge Runtime (~35 MB RAM, ~2s boot under 5% CPUQuota)
+            from src.models.edge_runtime import load_edge_models
+            self.lstm, edge_ppo = load_edge_models(edge_npz)
+            print(f"[+] Loaded Edge NumPy LSTM weights from {edge_npz} (zero-PyTorch runtime)")
+            self.agent = DefenseAgent(preloaded_model=edge_ppo)
         else:
-            print(f"[!] Warning: LSTM checkpoint not found at {lstm_ckpt}")
+            # Fallback to full PyTorch runtime
+            from src.models.lstm_detector import KeystrokeLSTMDetector
+            self.lstm = KeystrokeLSTMDetector()
+            lstm_ckpt = self.config.get("model", {}).get("lstm", {}).get("checkpoint_path")
+            if lstm_ckpt and not os.path.isabs(lstm_ckpt):
+                lstm_ckpt = os.path.join(base_dir, lstm_ckpt)
 
-        # Initialize RL Agent
-        rl_ckpt = self.config.get("reinforcement_learning", {}).get("checkpoint_path")
-        if rl_ckpt and not os.path.isabs(rl_ckpt):
-            rl_ckpt = os.path.join(base_dir, rl_ckpt)
-        self.agent = DefenseAgent(checkpoint_path=rl_ckpt)
+            if lstm_ckpt and os.path.exists(lstm_ckpt):
+                try:
+                    import torch
+                    self.lstm.load_state_dict(torch.load(lstm_ckpt, map_location=self.device))
+                    print(f"[+] Loaded LSTM weights from {lstm_ckpt}")
+                except Exception as e:
+                    print(f"[!] Warning: Could not load LSTM checkpoint: {e}")
+            else:
+                print(f"[!] Warning: LSTM checkpoint not found at {lstm_ckpt}")
+
+            rl_ckpt = self.config.get("reinforcement_learning", {}).get("checkpoint_path")
+            if rl_ckpt and not os.path.isabs(rl_ckpt):
+                rl_ckpt = os.path.join(base_dir, rl_ckpt)
+            self.agent = DefenseAgent(checkpoint_path=rl_ckpt)
 
         # Defense Actuators
         self.firewall = FirewallManager(
