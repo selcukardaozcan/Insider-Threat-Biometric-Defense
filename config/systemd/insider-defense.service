@@ -20,8 +20,8 @@ Environment=MKL_NUM_THREADS=1
 CPUAccounting=yes
 MemoryAccounting=yes
 CPUQuota=5%
-MemoryHigh=512M
-MemoryMax=640M
+MemoryHigh=1024M
+MemoryMax=1536M
 LimitNOFILE=65535
 
 # Security hardening (Ubuntu/Debian compatible with iptables, SIGKILL & /var/log)

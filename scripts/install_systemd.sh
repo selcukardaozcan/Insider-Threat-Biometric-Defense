@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Portable systemd installer for Autonomous Insider Threat Defense Daemon
 # Automatically configures WorkingDirectory/ExecStart to the current repository path,
-# enforces CPUQuota=5% and 7/24 auto-restart, and verifies live resource usage.
+# enforces CPUQuota=5% and 7/24 auto-restart, and waits until the Unix socket is ready.
 
 set -euo pipefail
 
@@ -13,6 +13,7 @@ fi
 PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 TEMPLATE="$PROJECT_DIR/config/systemd/insider-defense.service"
 TARGET="/etc/systemd/system/insider-defense.service"
+SOCK="/var/run/insider_sensor.sock"
 
 if [ ! -x "$PROJECT_DIR/venv/bin/python3" ]; then
     echo "[-] Python venv bulunamadı: $PROJECT_DIR/venv/bin/python3"
@@ -21,17 +22,31 @@ fi
 
 echo "[*] Proje dizini algılandı: $PROJECT_DIR"
 mkdir -p /var/log/insider_defense
+rm -f "$SOCK"
 
 # Render portable unit file with detected repository path
 sed "s|/opt/insider_defense|$PROJECT_DIR|g" "$TEMPLATE" > "$TARGET"
 chmod 644 "$TARGET"
 
-echo "[*] systemd servisi yükleniyor ve başlatılıyor..."
+echo "[*] systemd servisi yükleniyor ve başlatılıyor (CPUQuota=5%)..."
 systemctl daemon-reload
 systemctl enable insider-defense.service
 systemctl restart insider-defense.service
 
-sleep 4
+echo "[*] PyTorch + PPO modelleri %5 CPU kotası altında yükleniyor (lütfen soket açılana kadar bekleyin)..."
+READY=0
+for i in $(seq 1 120); do
+    if [ -S "$SOCK" ]; then
+        echo "[+] Soket hazır! ($SOCK — ${i} saniyede ayağa kalktı)"
+        READY=1
+        break
+    fi
+    sleep 1
+done
+
+if [ "$READY" -eq 0 ]; then
+    echo "[!] Uyarı: 120 saniyede soket oluşmadı, son loglar aşağıdadır:"
+fi
 
 echo ""
 echo "=== SERVİS DURUMU (systemctl status) ==="
@@ -43,4 +58,4 @@ systemctl show insider-defense.service -p CPUQuotaPerSecUSec -p MemoryCurrent -p
 
 echo ""
 echo "=== SON LOGLAR (journalctl) ==="
-journalctl -u insider-defense.service -n 15 --no-pager
+journalctl -u insider-defense.service -n 20 --no-pager
