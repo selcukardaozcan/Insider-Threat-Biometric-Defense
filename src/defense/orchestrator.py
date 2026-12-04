@@ -147,9 +147,10 @@ class DefenseOrchestrator:
             self.session_mgr.terminate_session(session_id, username=user)
             self.firewall.block_ip(src_ip)
 
-        # 5. Wazuh SIEM Security Event
+        # 5. Wazuh SIEM Security Event (matches rules 100200-100203)
+        event_type = "anomaly_detected" if action_name != "ALLOW" else "keystroke_analysis"
         self.logger.log_event(
-            event_type="keystroke_analysis",
+            event_type=event_type,
             user=user,
             session_id=session_id,
             src_ip=src_ip,
