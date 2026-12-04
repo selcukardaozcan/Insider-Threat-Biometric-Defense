@@ -1,0 +1,14 @@
+# Kernel-Level Auditd Rules for Autonomous Insider Threat Defense System
+# Installed to: /etc/audit/rules.d/insider_defense.rules
+# Query with:   sudo ausearch -k insider_defense -ts recent
+
+# Monitor sensitive identity & privilege files (MITRE T1078 / T1003)
+-w /etc/passwd -p wa -k insider_defense
+-w /etc/shadow -p rwa -k insider_defense
+-w /etc/sudoers -p wa -k insider_defense
+-w /etc/ssh/sshd_config -p wa -k insider_defense
+
+# Monitor autonomous defense service & firewall integrity
+-w /etc/systemd/system/insider-defense.service -p wa -k insider_defense
+-w /etc/profile.d/insider_defense_hook.sh -p wa -k insider_defense
+-w /var/log/insider_defense/alerts.json -p wa -k insider_defense
