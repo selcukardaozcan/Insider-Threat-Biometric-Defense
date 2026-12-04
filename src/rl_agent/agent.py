@@ -46,15 +46,24 @@ class DefenseAgent:
             action_id = 0
 
         # High-assurance safety supervisory policy:
-        # Progressively escalate defense: AUDIT_INCREASE -> RATE_LIMIT -> TERMINATE_SESSION -> ISOLATE_IP
+        # Progressively escalate defense: ALLOW -> AUDIT_INCREASE -> RATE_LIMIT -> TERMINATE_SESSION -> ISOLATE_IP
         # An isolated thinking pause must NOT terminate session immediately!
-        # Requires persistent anomaly streak (streak >= 3 -> consec >= 0.6)
-        if (risk >= 0.88 or ema_risk >= 0.82) and consec >= 0.8:
-            action_id = max(action_id, 4)  # ISOLATE_IP
+        # Strictly enforce persistent anomaly streak (streak >= 3 -> consec >= 0.6) before termination/isolation.
+        if consec < 0.6:
+            # Cap PPO prediction to non-destructive actions (ALLOW / AUDIT_INCREASE / RATE_LIMIT)
+            action_id = min(action_id, 2)
+            if risk >= 0.75 or ema_risk >= 0.70:
+                action_id = max(action_id, 2)  # RATE_LIMIT (Escalated warning before termination)
+            elif risk >= 0.60 or ema_risk >= 0.55:
+                action_id = max(action_id, 1)  # AUDIT_INCREASE (Yellow warning & extra auditing)
+            else:
+                action_id = 0  # ALLOW
+        elif (risk >= 0.88 or ema_risk >= 0.82) and consec >= 0.8:
+            action_id = max(action_id, 4)  # ISOLATE_IP (Requires 4+ consecutive anomalies)
         elif (risk >= 0.80 or ema_risk >= 0.75) and consec >= 0.6:
-            action_id = max(action_id, 3)  # TERMINATE_SESSION (Requires at least 3 consecutive anomalous keys)
+            action_id = max(action_id, 3)  # TERMINATE_SESSION (Requires 3+ consecutive anomalies)
         elif risk >= 0.60 or ema_risk >= 0.55:
-            action_id = max(action_id, 1)  # AUDIT_INCREASE (Yellow warning & extra auditing, does NOT kill session)
+            action_id = max(min(action_id, 2), 1)
         else:
             action_id = 0  # ALLOW
 

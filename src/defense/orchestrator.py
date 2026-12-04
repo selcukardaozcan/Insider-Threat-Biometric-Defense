@@ -121,7 +121,7 @@ class DefenseOrchestrator:
         latency_ms = (time.perf_counter() - start_time) * 1000.0
 
         # Print live status to console
-        print(f"[!] [ANALYSIS #{count}] user={user} | Risk: {risk_score:.3f} | EMA: {ema_risk:.3f} | Action: {action_name} | Latency: {latency_ms:.2f}ms")
+        print(f"[!] [ANALYSIS #{count}] user={user} | Risk: {risk_score:.3f} | EMA: {ema_risk:.3f} | Streak: {streak} | Action: {action_name} | Latency: {latency_ms:.2f}ms")
 
         # 4. Autonomous Enforcement
         if action_name == "TERMINATE_SESSION":
