@@ -80,10 +80,10 @@ systemctl status wazuh-manager --no-pager | head -n 12
 echo ""
 echo "=== 5. WAZUH-LOGTEST İLE 100200-100203 KURAL DOĞRULAMASI ==="
 printf '%s\n%s\n%s\n%s\n' \
-  '{"timestamp":"2026-12-04T13:15:00+0300","component":"insider_defense","event_type":"keystroke_analysis","user":"ardaozcan","session_id":"sess_ardaozcan_9001","src_ip":"10.0.2.2","risk_score":0.05,"action_taken":"ALLOW","latency_ms":4.2}' \
-  '{"timestamp":"2026-12-04T13:15:01+0300","component":"insider_defense","event_type":"anomaly_detected","user":"ardaozcan","session_id":"sess_ardaozcan_9001","src_ip":"10.0.2.2","risk_score":0.78,"action_taken":"RATE_LIMIT","latency_ms":5.1}' \
-  '{"timestamp":"2026-12-04T13:15:02+0300","component":"insider_defense","event_type":"anomaly_detected","user":"ardaozcan","session_id":"sess_ardaozcan_9001","src_ip":"10.0.2.2","risk_score":0.95,"action_taken":"TERMINATE_SESSION","latency_ms":6.3}' \
-  '{"timestamp":"2026-12-04T13:15:03+0300","component":"insider_defense","event_type":"anomaly_detected","user":"ardaozcan","session_id":"sess_ardaozcan_9001","src_ip":"10.0.2.2","risk_score":0.99,"action_taken":"ISOLATE_IP","latency_ms":12.4}' \
+  '{"timestamp":"2026-12-04T13:15:00+0300","component":"insider_defense","defense_event":"keystroke_analysis","user":"ardaozcan","session_id":"sess_ardaozcan_9001","src_ip":"10.0.2.2","risk_score":0.05,"action_taken":"ALLOW","latency_ms":4.2}' \
+  '{"timestamp":"2026-12-04T13:15:01+0300","component":"insider_defense","defense_event":"anomaly_detected","user":"ardaozcan","session_id":"sess_ardaozcan_9001","src_ip":"10.0.2.2","risk_score":0.78,"action_taken":"RATE_LIMIT","latency_ms":5.1}' \
+  '{"timestamp":"2026-12-04T13:15:02+0300","component":"insider_defense","defense_event":"anomaly_detected","user":"ardaozcan","session_id":"sess_ardaozcan_9001","src_ip":"10.0.2.2","risk_score":0.95,"action_taken":"TERMINATE_SESSION","latency_ms":6.3}' \
+  '{"timestamp":"2026-12-04T13:15:03+0300","component":"insider_defense","defense_event":"anomaly_detected","user":"ardaozcan","session_id":"sess_ardaozcan_9001","src_ip":"10.0.2.2","risk_score":0.99,"action_taken":"ISOLATE_IP","latency_ms":12.4}' \
   | /var/ossec/bin/wazuh-logtest 2>&1 | grep -E "Phase 3|id:|level:|description:|mitre\." || true
 
 echo ""

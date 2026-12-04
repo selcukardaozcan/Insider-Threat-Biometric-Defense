@@ -28,7 +28,7 @@ class WazuhLogger:
         payload = {
             "timestamp": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
             "component": "insider_defense",
-            "event_type": event_type,
+            "defense_event": event_type,
             "user": user,
             "session_id": session_id,
             "src_ip": src_ip,

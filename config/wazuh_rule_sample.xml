@@ -14,7 +14,7 @@
   <!-- Anomaly detected by LSTM -->
   <rule id="100201" level="8">
     <if_sid>100200</if_sid>
-    <field name="event_type">anomaly_detected</field>
+    <field name="defense_event">anomaly_detected</field>
     <description>Insider Defense: Keystroke biometric anomaly detected for user $(user) from $(src_ip) (Score: $(risk_score))</description>
     <mitre>
       <id>T1078</id> <!-- Valid Accounts -->
