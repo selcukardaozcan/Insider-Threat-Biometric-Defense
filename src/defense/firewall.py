@@ -13,6 +13,7 @@ class FirewallManager:
         self.backend = backend
         self.chain = chain
         self.is_linux = shutil.which("iptables") is not None or shutil.which("ufw") is not None
+        self.blocked_ips = set()
         self._init_chain()
 
     def _init_chain(self):
@@ -36,20 +37,28 @@ class FirewallManager:
             print(f"[!] Refusing to block loopback IP: {ip_address}")
             return False
 
+        if ip_address in self.blocked_ips:
+            return True
+
         print(f"[!] AUTONOMOUS ACTION: Isolating attacker IP {ip_address} via {self.backend}...")
 
         if not self.is_linux:
             print(f"[MOCK] Simulated firewall block for IP: {ip_address}")
+            self.blocked_ips.add(ip_address)
             return True
 
         try:
             if self.backend == "iptables":
                 cmd = ["iptables", "-I", self.chain, "1", "-s", ip_address, "-j", "DROP"]
                 res = subprocess.run(cmd, capture_output=True, text=True, check=True)
+                if res.returncode == 0:
+                    self.blocked_ips.add(ip_address)
                 return res.returncode == 0
             elif self.backend == "ufw":
                 cmd = ["ufw", "deny", "from", ip_address]
                 res = subprocess.run(cmd, capture_output=True, text=True, check=True)
+                if res.returncode == 0:
+                    self.blocked_ips.add(ip_address)
                 return res.returncode == 0
         except Exception as e:
             print(f"[-] Firewall rule application failed: {e}")
@@ -63,6 +72,7 @@ class FirewallManager:
         try:
             if self.backend == "iptables":
                 subprocess.run(["iptables", "-D", self.chain, "-s", ip_address, "-j", "DROP"], check=True)
+                self.blocked_ips.discard(ip_address)
                 return True
         except Exception:
             return False

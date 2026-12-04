@@ -73,6 +73,15 @@ class DefenseOrchestrator:
         self.session_ema_risk: Dict[str, float] = {}
         self.session_consec_anomalies: Dict[str, int] = {}
 
+        # Warm up PyTorch LSTM & SB3 PPO to avoid cold-start latency spike on first real keystroke
+        try:
+            dummy_seq = np.zeros((self.extractor.window_size, 4), dtype=np.float32)
+            _ = self.lstm.predict_risk(dummy_seq, device=self.device)
+            _ = self.agent.decide_action(np.zeros(4, dtype=np.float32))
+            print("[+] Models warmed up (cold-start latency eliminated).")
+        except Exception as e:
+            print(f"[!] Model warmup skipped: {e}")
+
     def _load_config(self, path: str) -> Dict[str, Any]:
         if os.path.exists(path):
             with open(path, "r", encoding="utf-8") as f:
