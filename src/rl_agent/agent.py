@@ -1,10 +1,15 @@
 """
 RL Defense Agent Wrapper
-Loads trained Stable-Baselines3 policy or falls back to safety heuristic policy.
+Loads trained Stable-Baselines3 PPO policy weights directly via lightweight PyTorch
+(avoiding heavy runtime imports like gymnasium/matplotlib/pandas/scipy so the
+7/24 systemd daemon stays well under 512MB RAM and 5% CPUQuota), with automatic
+fallback to stable_baselines3.PPO.load or safety heuristic policy.
 """
 
+import io
 import os
-from typing import Optional
+import zipfile
+from typing import Optional, Tuple
 import numpy as np
 
 ACTION_NAMES = {
@@ -15,22 +20,72 @@ ACTION_NAMES = {
     4: "ISOLATE_IP"
 }
 
+
+class LightweightPPOPolicy:
+    """
+    Bit-exact deterministic inference for Stable-Baselines3 MlpPolicy (Tanh MLP)
+    loaded straight from policy.pth inside the SB3 .zip checkpoint.
+    """
+
+    def __init__(self, state_dict: dict):
+        import torch
+        self.w0 = state_dict["mlp_extractor.policy_net.0.weight"].detach().cpu()
+        self.b0 = state_dict["mlp_extractor.policy_net.0.bias"].detach().cpu()
+        self.w2 = state_dict["mlp_extractor.policy_net.2.weight"].detach().cpu()
+        self.b2 = state_dict["mlp_extractor.policy_net.2.bias"].detach().cpu()
+        self.wa = state_dict["action_net.weight"].detach().cpu()
+        self.ba = state_dict["action_net.bias"].detach().cpu()
+        self._torch = torch
+        self._F = torch.nn.functional
+
+    def predict(self, observation: np.ndarray, deterministic: bool = True):
+        torch = self._torch
+        F = self._F
+        with torch.no_grad():
+            x = torch.as_tensor(observation, dtype=torch.float32)
+            h = torch.tanh(F.linear(x, self.w0, self.b0))
+            h = torch.tanh(F.linear(h, self.w2, self.b2))
+            logits = F.linear(h, self.wa, self.ba)
+            action = int(torch.argmax(logits).item())
+        return action, None
+
+
 class DefenseAgent:
     def __init__(self, checkpoint_path: Optional[str] = None):
         self.checkpoint_path = checkpoint_path
         self.model = None
 
         if checkpoint_path and os.path.exists(checkpoint_path):
+            # 1) Fast lightweight PyTorch load directly from SB3 .zip (no SB3/gym/pandas bloat)
             try:
-                from stable_baselines3 import PPO
-                self.model = PPO.load(checkpoint_path)
-                print(f"[+] Loaded SB3 RL Agent policy from {checkpoint_path}")
+                import torch
+                with zipfile.ZipFile(checkpoint_path, "r") as zf:
+                    if "policy.pth" in zf.namelist():
+                        raw_bytes = zf.read("policy.pth")
+                        state_dict = torch.load(io.BytesIO(raw_bytes), map_location="cpu", weights_only=False)
+                        required = {
+                            "mlp_extractor.policy_net.0.weight",
+                            "mlp_extractor.policy_net.2.weight",
+                            "action_net.weight",
+                        }
+                        if required.issubset(state_dict.keys()):
+                            self.model = LightweightPPOPolicy(state_dict)
+                            print(f"[+] Loaded SB3 PPO policy (lightweight PyTorch mode) from {checkpoint_path}")
             except Exception as e:
-                print(f"[!] Warning: Could not load SB3 model ({e}), falling back to heuristic policy.")
+                print(f"[!] Lightweight PPO load skipped ({e}), trying full Stable-Baselines3 loader...")
+
+            # 2) Fallback to full Stable-Baselines3 loader if needed
+            if self.model is None:
+                try:
+                    from stable_baselines3 import PPO
+                    self.model = PPO.load(checkpoint_path)
+                    print(f"[+] Loaded SB3 RL Agent policy from {checkpoint_path}")
+                except Exception as e:
+                    print(f"[!] Warning: Could not load SB3 model ({e}), falling back to heuristic policy.")
         else:
             print(f"[!] Info: RL checkpoint not found at {checkpoint_path}, using heuristic safety policy.")
 
-    def decide_action(self, observation: np.ndarray) -> (int, str):
+    def decide_action(self, observation: np.ndarray) -> Tuple[int, str]:
         """
         observation: [current_risk, ema_risk, consecutive_anomalies, progress]
         Returns: (action_id, action_name)
