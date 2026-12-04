@@ -48,6 +48,21 @@ chown root:wazuh /var/ossec/etc/rules/insider_defense_rules.xml
 chmod 640 /var/ossec/etc/rules/insider_defense_rules.xml
 
 OSSEC_CONF="/var/ossec/etc/ossec.conf"
+# Disable heavy Vulnerability Detection CVE database (prevents ~14 GB disk usage on lightweight servers)
+python3 -c '
+import re
+p = "/var/ossec/etc/ossec.conf"
+txt = open(p, encoding="utf-8").read()
+txt_new = re.sub(
+    r"(<vulnerability-detection>\s*<enabled>)yes(</enabled>)",
+    r"\1no\2",
+    txt,
+    flags=re.DOTALL,
+)
+if txt_new != txt:
+    open(p, "w", encoding="utf-8").write(txt_new)
+    print("[+] Wazuh vulnerability-detection (14 GB CVE DB) devre dışı bırakıldı.")
+'
 if ! grep -q "/var/log/insider_defense/alerts.json" "$OSSEC_CONF"; then
     python3 -c '
 p = "/var/ossec/etc/ossec.conf"
