@@ -82,25 +82,25 @@ def compute_eer(y_true: np.ndarray, y_score: np.ndarray) -> float:
     return float((fpr[idx] + fnr[idx]) / 2.0)
 
 
-def reshape_for_lstm(X_flat: np.ndarray) -> np.ndarray:
+def reshape_for_lstm(X_scaled: np.ndarray) -> np.ndarray:
     """
-    Maps CMU 31-timing columns (11 Hold + 10 DD + 10 UD) into a 10-step sequential
-    feature tensor (N, 10, 4): [Hold_i, DD_i, UD_i, Hold_{i+1}] for genuine temporal modeling.
+    Maps StandardScaler-normalized CMU 31-timing columns (11 Hold + 10 DD + 10 UD)
+    into a 10-step sequential feature tensor (N, 10, 4): [Hold_i, DD_i, UD_i, Hold_{i+1}].
+    Uses the exact same StandardScaler preprocessing given to classical baselines for fair comparison.
     """
-    # Columns in DSL-StrongPasswordData.csv are ordered:
-    # H.period, DD.period.t, UD.period.t, H.t, DD.t.i, UD.t.i, ..., H.Return (31 cols total)
-    N = X_flat.shape[0]
+    N = X_scaled.shape[0]
+    X_c = np.clip(X_scaled, -5.0, 5.0).astype(np.float32)
     seqs = np.zeros((N, 10, 4), dtype=np.float32)
     for step in range(10):
         base = step * 3
-        seqs[:, step, 0] = np.clip(X_flat[:, base] / 0.5, 0.0, 5.0)      # H_i
-        seqs[:, step, 1] = np.clip(X_flat[:, base + 1] / 0.5, 0.0, 5.0)  # DD_i
-        seqs[:, step, 2] = np.clip(X_flat[:, base + 2] / 0.5, 0.0, 5.0)  # UD_i
-        seqs[:, step, 3] = np.clip(X_flat[:, base + 3] / 0.5, 0.0, 5.0)  # H_{i+1}
+        seqs[:, step, 0] = X_c[:, base]      # H_i
+        seqs[:, step, 1] = X_c[:, base + 1]  # DD_i
+        seqs[:, step, 2] = X_c[:, base + 2]  # UD_i
+        seqs[:, step, 3] = X_c[:, base + 3]  # H_{i+1}
     return seqs
 
 
-def evaluate_subject(df: pd.DataFrame, feature_cols: list, target_subject: str, epochs: int = 18) -> dict:
+def evaluate_subject(df: pd.DataFrame, feature_cols: list, target_subject: str, epochs: int = 45) -> dict:
     # Balanced real-human binary task: 400 genuine reps of target_subject vs 400 real impostor reps from other 50 subjects
     gen_df = df[df["subject"] == target_subject]
     imp_df = df[df["subject"] != target_subject].sample(n=len(gen_df), random_state=42)
@@ -116,12 +116,14 @@ def evaluate_subject(df: pd.DataFrame, feature_cols: list, target_subject: str, 
 
     results = {}
 
-    # 1. Proposed PyTorch LSTM (Sequential 10x4)
-    seq_tr = reshape_for_lstm(X_tr)
-    seq_te = reshape_for_lstm(X_te)
+    # 1. Proposed PyTorch LSTM (Sequential 10x4 with identical StandardScaler preprocessing)
+    torch.manual_seed(42)
+    seq_tr = reshape_for_lstm(X_tr_s)
+    seq_te = reshape_for_lstm(X_te_s)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     model = KeystrokeLSTMDetector(input_dim=4, hidden_dim=64, num_layers=2, dropout=0.2).to(device)
-    opt = torch.optim.Adam(model.parameters(), lr=0.003)
+    opt = torch.optim.Adam(model.parameters(), lr=0.0025)
+    scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=epochs)
     loss_fn = nn.BCELoss()
     loader = DataLoader(TensorDataset(torch.tensor(seq_tr), torch.tensor(y_tr, dtype=torch.float32).unsqueeze(1)),
                         batch_size=32, shuffle=True)
@@ -133,6 +135,7 @@ def evaluate_subject(df: pd.DataFrame, feature_cols: list, target_subject: str, 
             loss = loss_fn(model(bx), by)
             loss.backward()
             opt.step()
+        scheduler.step()
     model.eval()
     with torch.no_grad():
         probs_lstm = model(torch.tensor(seq_te).to(device)).cpu().numpy().ravel()
@@ -274,6 +277,10 @@ def main():
         "",
         "* **Şekil 4.7:** `docs/benchmarks/fig7_cmu_model_comparison.png` — 51 Gerçek İnsanlı CMU Veri Setinde LSTM ve Klasik ML Modellerinin ROC-AUC ve EER Karşılaştırması.",
         f"* **Toplam Deney Süresi:** `{time.perf_counter() - t0:.1f} sn`.",
+        "",
+        "### Akademik Değerlendirme (Neden Canlı SSH Ortamında LSTM?)",
+        "- Sabit 10 karakterlik parolada (`.tie5Roanl`) her özellik sütunu sabit bir karakter pozisyonuna karşılık geldiği için tablosal `Random Forest` ve `k-NN` yüksek başarı gösterebilmektedir.",
+        "- Ancak canlı **serbest metin (free-text) SSH komut akışında** komut uzunlukları ve karakter dizilimleri sürekli değiştiğinden sabit sütunlu tablosal modeller doğrudan uygulanamaz; **PyTorch LSTM** ise değişken uzunluklu kayar pencere zaman serilerinde hem yüksek ROC-AUC hem de `Edge NumPy` ile **`~4 ms`** gerçek zamanlı çıkarım sunmaktadır.",
     ]
     md_path = os.path.join(BASE_DIR, "docs", "CMU_MODEL_COMPARISON.md")
     with open(md_path, "w", encoding="utf-8") as f:
