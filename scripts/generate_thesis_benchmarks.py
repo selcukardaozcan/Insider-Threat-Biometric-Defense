@@ -132,7 +132,7 @@ def evaluate_lstm_biometrics(edge_lstm, profile_path: str, out_dir: str) -> dict
     ax.set_title("PyTorch LSTM Davranışsal Biyometri ROC Eğrisi ve EER Analizi")
     ax.legend(loc="lower right", frameon=True, facecolor="white")
     fig.tight_layout()
-    fig.savefig(os.path.join(out_dir, "fig1_roc_curve.png"), dpi=300)
+    fig.savefig(os.path.join(out_dir, "fig1_roc_curve.png"), dpi=300, bbox_inches="tight", pad_inches=0.15)
     plt.close(fig)
 
     # --- FIGURE 2: Confusion Matrix + Metrics Bar ---
@@ -160,11 +160,11 @@ def evaluate_lstm_biometrics(edge_lstm, profile_path: str, out_dir: str) -> dict
     bars = ax2.bar(metric_names, metric_vals, color=["#1d4ed8", "#0284c7", "#059669", "#7c3aed", "#0d9488"], width=0.58)
     ax2.set_ylim([0, 112])
     ax2.set_ylabel("Başarım (%)")
-    ax2.set_title(f"Sınıflandırma Performans Metrikleri (n = {len(y_true)})")
+    ax2.set_title(f"Sınıflandırma Performansı (n = {len(y_true)})")
     for b, v in zip(bars, metric_vals):
         ax2.text(b.get_x() + b.get_width() / 2, v + 2.0, f"%{v:.2f}", ha="center", va="bottom", fontweight="bold", fontsize=9.5)
     fig.tight_layout()
-    fig.savefig(os.path.join(out_dir, "fig2_confusion_matrix.png"), dpi=300)
+    fig.savefig(os.path.join(out_dir, "fig2_confusion_matrix.png"), dpi=300, bbox_inches="tight", pad_inches=0.15)
     plt.close(fig)
 
     return {
@@ -257,10 +257,13 @@ def evaluate_ppo_agent(edge_ppo, out_dir: str, episodes: int = 200) -> dict:
     colors = ["#059669", "#2563eb", "#9ca3af"]
     bars = ax1.bar(policies, means, color=colors, width=0.52)
     ax1.axhline(0, color="#374151", lw=1.0)
+    y_min = min(means) - 24
+    y_max = max(means) + 32
+    ax1.set_ylim([y_min, y_max])
     ax1.set_ylabel("Ortalama Bölüm Ödülü (Episode Reward)")
     ax1.set_title(f"Savunma Politikaları Karşılaştırması ({episodes} Bölüm)")
     for b, v in zip(bars, means):
-        offset = 6 if v >= 0 else -14
+        offset = 5 if v >= 0 else -13
         ax1.text(b.get_x() + b.get_width() / 2, v + offset, f"{v:+.1f}", ha="center", va="bottom", fontweight="bold")
 
     # Right: PPO Action Distribution (%) for Legitimate vs Attacker
@@ -278,7 +281,7 @@ def evaluate_ppo_agent(edge_ppo, out_dir: str, episodes: int = 200) -> dict:
     ax2.set_ylim([0, 112])
     ax2.legend(loc="upper center", frameon=True, facecolor="white")
     fig.tight_layout()
-    fig.savefig(os.path.join(out_dir, "fig3_ppo_evaluation.png"), dpi=300)
+    fig.savefig(os.path.join(out_dir, "fig3_ppo_evaluation.png"), dpi=300, bbox_inches="tight", pad_inches=0.15)
     plt.close(fig)
 
     return {
@@ -338,7 +341,7 @@ def benchmark_latency_sla(edge_lstm, edge_ppo, live_alerts: list, out_dir: str) 
         ax2.axvline(float(np.median(live_arr)), color="#1d4ed8", lw=2.0, linestyle="-.",
                     label=f"Medyan = {np.median(live_arr):.1f} ms")
         ax2.set_xlim([0, 530])
-        ax2.set_title(f"Canlı Ubuntu SSH Gecikmeleri (n = {len(live_arr)}, %100 SLA Uyumu)")
+        ax2.set_title(f"Canlı Ubuntu SSH Gecikmeleri (n = {len(live_arr)}, %100 SLA)")
     else:
         live_arr = inf_arr
         ax2.hist(inf_arr, bins=22, color="#059669", alpha=0.82, edgecolor="white", label="Ölçülen Çıkarım")
@@ -351,7 +354,7 @@ def benchmark_latency_sla(edge_lstm, edge_ppo, live_alerts: list, out_dir: str) 
     ax2.legend(frameon=True, facecolor="white")
 
     fig.tight_layout()
-    fig.savefig(os.path.join(out_dir, "fig4_live_latency_sla.png"), dpi=300)
+    fig.savefig(os.path.join(out_dir, "fig4_live_latency_sla.png"), dpi=300, bbox_inches="tight", pad_inches=0.15)
     plt.close(fig)
 
     return {
@@ -397,7 +400,7 @@ def plot_edge_optimization(out_dir: str):
         ax2.text(b.get_x() + b.get_width() / 2, v + 12, f"{v:.0f} sn", ha="center", va="bottom", fontweight="bold", fontsize=10.5)
 
     fig.tight_layout()
-    fig.savefig(os.path.join(out_dir, "fig5_edge_optimization.png"), dpi=300)
+    fig.savefig(os.path.join(out_dir, "fig5_edge_optimization.png"), dpi=300, bbox_inches="tight", pad_inches=0.15)
     plt.close(fig)
 
 
@@ -458,10 +461,10 @@ def plot_live_session_timeline(live_alerts: list, out_dir: str) -> dict:
     ax.set_ylim([-0.05, 1.12])
     ax.set_xlabel("Analiz Adımı (Tuş Vuruşu Kayar Pencere İndeksi)")
     ax.set_ylabel("Risk Skoru [0.0 – 1.0]")
-    ax.set_title(f"Gerçek Zamanlı SSH Oturum Riski ve 5 Aşamalı Otonom Eskalasyon ({title_suffix})")
+    ax.set_title(f"Gerçek Zamanlı SSH Oturum Riski ve 5 Aşamalı Otonom Eskalasyon\n({title_suffix})", fontsize=11.5)
     ax.legend(loc="upper left", ncol=2, frameon=True, facecolor="white", fontsize=8.8)
     fig.tight_layout()
-    fig.savefig(os.path.join(out_dir, "fig6_live_session_timeline.png"), dpi=300)
+    fig.savefig(os.path.join(out_dir, "fig6_live_session_timeline.png"), dpi=300, bbox_inches="tight", pad_inches=0.15)
     plt.close(fig)
 
     return {"session_id": best_sid, "events_plotted": len(risks)}
