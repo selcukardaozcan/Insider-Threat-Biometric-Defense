@@ -32,9 +32,12 @@ class SessionManager:
             parts = session_id.split("_")
             if len(parts) >= 3 and parts[-1].isdigit():
                 pid = int(parts[-1])
-                os.kill(pid, 9)  # SIGKILL
+                os.kill(pid, 9)  # SIGKILL (PR_SET_PDEATHSIG also kills child bash)
                 return True
-        except (ProcessLookupError, PermissionError, ValueError):
+        except ProcessLookupError:
+            # Target session PID is already terminated; do NOT fall through and kill sibling sessions!
+            return True
+        except (PermissionError, ValueError):
             pass
 
         # Try loginctl or pkill

@@ -1,6 +1,6 @@
 CC ?= gcc
 CFLAGS ?= -Wall -Wextra -O2 -fPIC
-LDFLAGS ?= -lrt
+LDFLAGS ?= -lrt -lutil
 
 TARGET = keystroke_collector
 SO_TARGET = libkeystroke_hook.so
