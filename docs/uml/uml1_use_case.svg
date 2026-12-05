@@ -1,0 +1,129 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 500" width="920" height="500" font-family="Segoe UI, Arial, sans-serif">
+  <defs>
+    <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#475569"/>
+    </marker>
+    <marker id="arr-open" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M 1 1 L 9 5 L 1 9" fill="none" stroke="#0284C7" stroke-width="1.6"/>
+    </marker>
+    <filter id="sh" x="-4%" y="-4%" width="108%" height="108%">
+      <feDropShadow dx="0" dy="2" stdDeviation="2" flood-opacity="0.08"/>
+    </filter>
+  </defs>
+
+  <rect width="920" height="500" fill="#FFFFFF" rx="8"/>
+
+  <!-- System Boundary -->
+  <rect x="195" y="18" width="530" height="464" rx="10" fill="#F8FAFC" stroke="#0284C7" stroke-width="2" filter="url(#sh)"/>
+  <rect x="195" y="18" width="530" height="32" rx="10" fill="#0284C7"/>
+  <rect x="195" y="38" width="530" height="12" fill="#0284C7"/>
+  <text x="460" y="39" text-anchor="middle" fill="#FFFFFF" font-size="13" font-weight="700">Autonomous Insider Threat Biometric Defense System</text>
+
+  <!-- ACTOR 1: Yetkili Sistem Yoneticisi (Top Left) -->
+  <g stroke="#0F172A" stroke-width="2" fill="none">
+    <circle cx="80" cy="85" r="14" fill="#E0F2FE"/>
+    <line x1="80" y1="99" x2="80" y2="140"/>
+    <line x1="56" y1="114" x2="104" y2="114"/>
+    <line x1="80" y1="140" x2="62" y2="168"/>
+    <line x1="80" y1="140" x2="98" y2="168"/>
+  </g>
+  <text x="80" y="186" text-anchor="middle" font-size="11.5" font-weight="700" fill="#0F172A">Yetkili Sistem</text>
+  <text x="80" y="201" text-anchor="middle" font-size="11.5" font-weight="700" fill="#0F172A">Yöneticisi</text>
+
+  <!-- ACTOR 2: Ic Tehdit / Saldirgan (Bottom Left) -->
+  <g stroke="#B91C1C" stroke-width="2" fill="none">
+    <circle cx="80" cy="320" r="14" fill="#FEE2E2"/>
+    <line x1="80" y1="334" x2="80" y2="375"/>
+    <line x1="56" y1="349" x2="104" y2="349"/>
+    <line x1="80" y1="375" x2="62" y2="403"/>
+    <line x1="80" y1="375" x2="98" y2="403"/>
+  </g>
+  <text x="80" y="421" text-anchor="middle" font-size="11.5" font-weight="700" fill="#991B1B">İç Tehdit /</text>
+  <text x="80" y="436" text-anchor="middle" font-size="11.5" font-weight="700" fill="#991B1B">Saldırgan</text>
+
+  <!-- ACTOR 3: Wazuh SIEM & auditd (Mid Right - External System) -->
+  <rect x="762" y="252" width="146" height="68" rx="6" fill="#FEF3C7" stroke="#D97706" stroke-width="2"/>
+  <text x="835" y="272" text-anchor="middle" font-size="9.5" fill="#92400E" font-style="italic">&lt;&lt;external system&gt;&gt;</text>
+  <text x="835" y="290" text-anchor="middle" font-size="11.5" font-weight="700" fill="#78350F">Wazuh SIEM 4.14</text>
+  <text x="835" y="307" text-anchor="middle" font-size="10.2" font-weight="600" fill="#92400E">&amp; Linux auditd</text>
+
+  <!-- ACTOR 4: SOC Analisti (Bottom Right) -->
+  <g stroke="#0F172A" stroke-width="2" fill="none">
+    <circle cx="838" cy="358" r="13" fill="#DCFCE7"/>
+    <line x1="838" y1="371" x2="838" y2="408"/>
+    <line x1="816" y1="384" x2="860" y2="384"/>
+    <line x1="838" y1="408" x2="821" y2="434"/>
+    <line x1="838" y1="408" x2="855" y2="434"/>
+  </g>
+  <text x="838" y="451" text-anchor="middle" font-size="11" font-weight="700" fill="#0F172A">SOC Analisti /</text>
+  <text x="838" y="466" text-anchor="middle" font-size="11" font-weight="700" fill="#0F172A">Güv. Mühendisi</text>
+
+  <!-- USE CASES -->
+  <!-- UC1 -->
+  <ellipse cx="325" cy="94" rx="108" ry="25" fill="#E0F2FE" stroke="#0284C7" stroke-width="1.8"/>
+  <text x="325" y="91" text-anchor="middle" font-size="10.5" font-weight="700" fill="#0F172A">UC1: Şeffaf SSH Oturumu</text>
+  <text x="325" y="106" text-anchor="middle" font-size="9.5" fill="#334155">Açma &amp; Komut Çalıştırma</text>
+
+  <!-- UC2 -->
+  <ellipse cx="325" cy="176" rx="108" ry="25" fill="#E0F2FE" stroke="#0284C7" stroke-width="1.8"/>
+  <text x="325" y="173" text-anchor="middle" font-size="10.5" font-weight="700" fill="#0F172A">UC2: Kişisel Biyometri</text>
+  <text x="325" y="188" text-anchor="middle" font-size="9.5" fill="#334155">Profili Kaydı (enroll)</text>
+
+  <!-- UC3 -->
+  <ellipse cx="575" cy="94" rx="115" ry="25" fill="#EDE9FE" stroke="#7C3AED" stroke-width="1.8"/>
+  <text x="575" y="91" text-anchor="middle" font-size="10.5" font-weight="700" fill="#0F172A">UC3: Gerçek Zamanlı LSTM</text>
+  <text x="575" y="106" text-anchor="middle" font-size="9.5" fill="#334155">Anomali &amp; Risk Skorlama</text>
+
+  <!-- UC4 -->
+  <ellipse cx="575" cy="188" rx="115" ry="26" fill="#FEE2E2" stroke="#DC2626" stroke-width="1.8"/>
+  <text x="575" y="184" text-anchor="middle" font-size="10.5" font-weight="700" fill="#7F1D1D">UC4: PPO Kademeli Otonom</text>
+  <text x="575" y="199" text-anchor="middle" font-size="9.5" fill="#991B1B">Müdahale (SIGKILL / iptables)</text>
+
+  <!-- UC5 -->
+  <ellipse cx="325" cy="340" rx="108" ry="25" fill="#FEE2E2" stroke="#DC2626" stroke-width="1.8"/>
+  <text x="325" y="337" text-anchor="middle" font-size="10.5" font-weight="700" fill="#7F1D1D">UC5: Çalınmış Kimlik ile</text>
+  <text x="325" y="352" text-anchor="middle" font-size="9.5" fill="#991B1B">SSH Sızma / Bot Enjeksiyonu</text>
+
+  <!-- UC7 -->
+  <ellipse cx="575" cy="286" rx="115" ry="25" fill="#FEF3C7" stroke="#D97706" stroke-width="1.8"/>
+  <text x="575" y="283" text-anchor="middle" font-size="10.5" font-weight="700" fill="#78350F">UC7: SIEM Alarm Üretimi</text>
+  <text x="575" y="298" text-anchor="middle" font-size="9.5" fill="#92400E">(Rules 100200-100203 / T1078)</text>
+
+  <!-- UC6 -->
+  <ellipse cx="575" cy="374" rx="115" ry="25" fill="#DCFCE7" stroke="#16A34A" stroke-width="1.8"/>
+  <text x="575" y="371" text-anchor="middle" font-size="10.5" font-weight="700" fill="#14532D">UC6: Politika, Whitelist</text>
+  <text x="575" y="386" text-anchor="middle" font-size="9.5" fill="#166534">&amp; IP Unblock Yönetimi</text>
+
+  <!-- UC8 -->
+  <ellipse cx="445" cy="444" rx="128" ry="23" fill="#F1F5F9" stroke="#475569" stroke-width="1.6"/>
+  <text x="445" y="441" text-anchor="middle" font-size="10.5" font-weight="700" fill="#0F172A">UC8: Çok Kullanıcılı Hot-Reload</text>
+  <text x="445" y="455" text-anchor="middle" font-size="9.5" fill="#475569">&amp; CLI Sistem İzleme (status/logs)</text>
+
+  <!-- ASSOCIATIONS -->
+  <line x1="112" y1="114" x2="217" y2="94" stroke="#334155" stroke-width="1.6"/>
+  <line x1="112" y1="128" x2="217" y2="176" stroke="#334155" stroke-width="1.6"/>
+  <line x1="112" y1="350" x2="217" y2="340" stroke="#B91C1C" stroke-width="1.6"/>
+
+  <line x1="762" y1="286" x2="690" y2="286" stroke="#D97706" stroke-width="1.8"/>
+
+  <line x1="810" y1="382" x2="682" y2="296" stroke="#15803D" stroke-width="1.5"/>
+  <line x1="810" y1="392" x2="690" y2="374" stroke="#15803D" stroke-width="1.6"/>
+  <line x1="810" y1="406" x2="573" y2="444" stroke="#475569" stroke-width="1.5"/>
+
+  <!-- INCLUDE / EXTEND DASHED RELATIONSHIPS (ZERO CROSSING) -->
+  <line x1="433" y1="94" x2="458" y2="94" stroke="#0284C7" stroke-width="1.5" stroke-dasharray="5,3" marker-end="url(#arr-open)"/>
+  <text x="446" y="86" text-anchor="middle" font-size="8.4" fill="#0369A1" font-style="italic">&lt;&lt;include&gt;&gt;</text>
+
+  <line x1="362" y1="316" x2="508" y2="117" stroke="#0284C7" stroke-width="1.4" stroke-dasharray="5,3" marker-end="url(#arr-open)"/>
+  <text x="415" y="230" text-anchor="middle" font-size="8.4" fill="#0369A1" font-style="italic">&lt;&lt;include&gt;&gt;</text>
+
+  <line x1="575" y1="162" x2="575" y2="121" stroke="#DC2626" stroke-width="1.6" stroke-dasharray="5,3" marker-end="url(#arr-open)"/>
+  <text x="622" y="139" text-anchor="middle" font-size="8.5" font-weight="600" fill="#B91C1C" font-style="italic">&lt;&lt;extend&gt;&gt;</text>
+  <text x="622" y="150" text-anchor="middle" font-size="8" fill="#B91C1C">[streak &gt;= 3]</text>
+
+  <line x1="575" y1="214" x2="575" y2="259" stroke="#D97706" stroke-width="1.6" stroke-dasharray="5,3" marker-end="url(#arr-open)"/>
+  <text x="618" y="241" text-anchor="middle" font-size="8.5" fill="#B45309" font-style="italic">&lt;&lt;include&gt;&gt;</text>
+
+  <line x1="325" y1="201" x2="395" y2="421" stroke="#475569" stroke-width="1.3" stroke-dasharray="5,3" marker-end="url(#arr-open)"/>
+  <text x="328" y="274" text-anchor="middle" font-size="8.4" fill="#475569" font-style="italic">&lt;&lt;include&gt;&gt;</text>
+</svg>

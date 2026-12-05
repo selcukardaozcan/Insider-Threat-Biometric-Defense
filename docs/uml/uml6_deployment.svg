@@ -1,0 +1,123 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 940 500" width="940" height="500" font-family="Segoe UI, Arial, sans-serif">
+  <defs>
+    <marker id="dp-arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#0284C7"/>
+    </marker>
+    <marker id="dp-arr-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#DC2626"/>
+    </marker>
+  </defs>
+
+  <rect width="940" height="500" fill="#FFFFFF" rx="8"/>
+
+  <!-- NODE 1: Remote SSH Clients (Top Left 3D Node) -->
+  <g>
+    <polygon points="18,32 30,20 226,20 214,32" fill="#BAE6FD" stroke="#0284C7" stroke-width="1.6"/>
+    <polygon points="214,32 226,20 226,220 214,232" fill="#7DD3FC" stroke="#0284C7" stroke-width="1.6"/>
+    <rect x="18" y="32" width="196" height="200" fill="#F0F9FF" stroke="#0284C7" stroke-width="1.8"/>
+    <text x="116" y="52" text-anchor="middle" font-size="9" fill="#0369A1" font-style="italic">&lt;&lt;device&gt;&gt;</text>
+    <text x="116" y="68" text-anchor="middle" font-size="11.5" font-weight="800" fill="#0F172A">Uzak SSH İstemcileri</text>
+
+    <rect x="32" y="84" width="168" height="56" rx="5" fill="#DCFCE7" stroke="#16A34A" stroke-width="1.5"/>
+    <text x="116" y="104" text-anchor="middle" font-size="10" font-weight="700" fill="#14532D">Yetkili Yönetici (PC)</text>
+    <text x="116" y="120" text-anchor="middle" font-size="8.8" fill="#166534">OpenSSH / PowerShell</text>
+    <text x="116" y="133" text-anchor="middle" font-size="8.4" fill="#15803D">Whitelist / Tailscale IP</text>
+
+    <rect x="32" y="154" width="168" height="62" rx="5" fill="#FEE2E2" stroke="#DC2626" stroke-width="1.5"/>
+    <text x="116" y="174" text-anchor="middle" font-size="10" font-weight="700" fill="#7F1D1D">İç Tehdit / Saldırgan</text>
+    <text x="116" y="190" text-anchor="middle" font-size="8.8" fill="#991B1B">Çalınmış Kimlik Bilgisi</text>
+    <text x="116" y="204" text-anchor="middle" font-size="8.4" fill="#B91C1C">Farklı Ritim / Bot Enjeksiyonu</text>
+  </g>
+
+  <!-- NODE 2: Hybrid Training Environment (Bottom Left 3D Node) -->
+  <g>
+    <polygon points="18,284 30,272 226,272 214,284" fill="#DDD6FE" stroke="#7C3AED" stroke-width="1.6"/>
+    <polygon points="214,284 226,272 226,466 214,478" fill="#C4B5FD" stroke="#7C3AED" stroke-width="1.6"/>
+    <rect x="18" y="284" width="196" height="194" fill="#F5F3FF" stroke="#7C3AED" stroke-width="1.8"/>
+    <text x="116" y="304" text-anchor="middle" font-size="9" fill="#6D28D9" font-style="italic">&lt;&lt;executionEnvironment&gt;&gt;</text>
+    <text x="116" y="320" text-anchor="middle" font-size="11.2" font-weight="800" fill="#0F172A">Hibrit Eğitim Ortamı</text>
+    <text x="116" y="335" text-anchor="middle" font-size="9" fill="#5B21B6">RTX 2060 CUDA / Colab T4</text>
+
+    <rect x="32" y="348" width="168" height="54" rx="5" fill="#FFFFFF" stroke="#7C3AED" stroke-width="1.4"/>
+    <text x="116" y="366" text-anchor="middle" font-size="9.5" font-weight="700" fill="#0F172A">PyTorch 2.x + SB3 PPO</text>
+    <text x="116" y="381" text-anchor="middle" font-size="8.5" fill="#475569">CMU (20.400) + enroll_user.py</text>
+    <text x="116" y="394" text-anchor="middle" font-size="8.5" fill="#475569">lstm_anomaly_model.pt + .zip</text>
+
+    <rect x="32" y="412" width="168" height="52" rx="5" fill="#EDE9FE" stroke="#6D28D9" stroke-width="1.4"/>
+    <text x="116" y="430" text-anchor="middle" font-size="9.5" font-weight="700" fill="#4C1D95">export_edge_models.py</text>
+    <text x="116" y="445" text-anchor="middle" font-size="8.5" fill="#5B21B6">edge_models.npz (231.5 KB)</text>
+    <text x="116" y="458" text-anchor="middle" font-size="8.3" fill="#6D28D9">Hata: 2.24e-8 (Bit-Eşit)</text>
+  </g>
+
+  <!-- NODE 3: Target Linux Server / Cloud VPS (Large Main 3D Node) -->
+  <g>
+    <polygon points="292,32 308,16 922,16 906,32" fill="#E2E8F0" stroke="#0F172A" stroke-width="1.8"/>
+    <polygon points="906,32 922,16 922,464 906,480" fill="#CBD5E1" stroke="#0F172A" stroke-width="1.8"/>
+    <rect x="292" y="32" width="614" height="448" fill="#F8FAFC" stroke="#0F172A" stroke-width="2"/>
+    <text x="599" y="52" text-anchor="middle" font-size="9.5" fill="#475569" font-style="italic">&lt;&lt;device / server&gt;&gt;</text>
+    <text x="599" y="70" text-anchor="middle" font-size="13" font-weight="800" fill="#0F172A">Hedef Linux Sunucu / Bulut VPS (Ubuntu 24.04 / Debian)</text>
+
+    <!-- Sub-node A: OpenSSH + forkpty C Hook -->
+    <rect x="312" y="88" width="268" height="122" rx="6" fill="#FFFFFF" stroke="#0284C7" stroke-width="1.8"/>
+    <text x="446" y="106" text-anchor="middle" font-size="9" fill="#0369A1" font-style="italic">&lt;&lt;executionEnvironment&gt;&gt;</text>
+    <text x="446" y="122" text-anchor="middle" font-size="11" font-weight="800" fill="#0F172A">OpenSSH Server (sshd :22)</text>
+    <text x="446" y="140" text-anchor="middle" font-size="9" fill="#334155">/etc/profile.d/insider_defense_hook.sh</text>
+    <text x="446" y="156" text-anchor="middle" font-size="9" font-weight="700" fill="#0369A1">/usr/local/libexec/.../keystroke_collector</text>
+    <text x="446" y="172" text-anchor="middle" font-size="8.8" fill="#475569">forkpty() -&gt; /bin/bash -i (Şeffaf Kabuk)</text>
+    <text x="446" y="188" text-anchor="middle" font-size="8.6" fill="#475569">Çok Kullanıcılı: ardaozcan, tester1, tester2</text>
+
+    <!-- Sub-node B: systemd Defense Daemon -->
+    <rect x="312" y="242" width="268" height="148" rx="6" fill="#F5F3FF" stroke="#7C3AED" stroke-width="2"/>
+    <text x="446" y="260" text-anchor="middle" font-size="9" fill="#6D28D9" font-style="italic">&lt;&lt;systemd service / cgroups v2&gt;&gt;</text>
+    <text x="446" y="276" text-anchor="middle" font-size="11" font-weight="800" fill="#0F172A">insider-defense.service</text>
+    <text x="446" y="294" text-anchor="middle" font-size="9" font-weight="700" fill="#059669">RAM: 19.7 - 24.9 MB | CPUQuota=5%</text>
+    <text x="446" y="310" text-anchor="middle" font-size="9" fill="#334155">Zero-PyTorch Edge NumPy (LSTM + PPO)</text>
+    <text x="446" y="326" text-anchor="middle" font-size="9" fill="#334155">checkpoints/profiles/&lt;user&gt;.npz (Hot-Reload)</text>
+    <text x="446" y="342" text-anchor="middle" font-size="8.8" fill="#475569">Restart=always (3 sn otomatik kurtarma)</text>
+    <text x="446" y="358" text-anchor="middle" font-size="8.8" fill="#475569">CLI: /usr/local/bin/insider-defense</text>
+    <text x="446" y="374" text-anchor="middle" font-size="8.6" fill="#6D28D9">install.sh Tek Satır Kurulum</text>
+
+    <!-- Sub-node C: Kernel Netfilter & auditd -->
+    <rect x="612" y="88" width="274" height="146" rx="6" fill="#FEF2F2" stroke="#DC2626" stroke-width="1.8"/>
+    <text x="749" y="106" text-anchor="middle" font-size="9" fill="#B91C1C" font-style="italic">&lt;&lt;Linux Kernel / Netfilter&gt;&gt;</text>
+    <text x="749" y="122" text-anchor="middle" font-size="11" font-weight="800" fill="#7F1D1D">Çekirdek Güvenlik Katmanı</text>
+    <text x="749" y="142" text-anchor="middle" font-size="9.2" font-weight="700" fill="#991B1B">iptables Chain: INSIDER_DEFENSE</text>
+    <text x="749" y="158" text-anchor="middle" font-size="8.8" fill="#475569">DROP Kuralı + Whitelist + TTL (15 dk)</text>
+    <text x="749" y="176" text-anchor="middle" font-size="9.2" font-weight="700" fill="#991B1B">Linux auditd (7 Çekirdek Kuralı)</text>
+    <text x="749" y="192" text-anchor="middle" font-size="8.8" fill="#475569">/etc/passwd, /etc/shadow, sshd_config</text>
+    <text x="749" y="208" text-anchor="middle" font-size="8.8" fill="#475569">key="insider_defense" (ausearch)</text>
+
+    <!-- Sub-node D: Wazuh SIEM Manager -->
+    <rect x="612" y="264" width="274" height="126" rx="6" fill="#FFFBEB" stroke="#D97706" stroke-width="1.8"/>
+    <text x="749" y="282" text-anchor="middle" font-size="9" fill="#B45309" font-style="italic">&lt;&lt;SIEM Manager 4.14.11&gt;&gt;</text>
+    <text x="749" y="298" text-anchor="middle" font-size="11" font-weight="800" fill="#78350F">wazuh-manager.service</text>
+    <text x="749" y="316" text-anchor="middle" font-size="9" fill="#475569">logcollector -&gt; /var/log/insider_defense/alerts.json</text>
+    <text x="749" y="332" text-anchor="middle" font-size="9" font-weight="700" fill="#92400E">insider_defense_rules.xml (100200-100203)</text>
+    <text x="749" y="348" text-anchor="middle" font-size="8.8" fill="#475569">MITRE ATT&amp;CK: T1078 / T1078.003 / T1021.004</text>
+    <text x="749" y="364" text-anchor="middle" font-size="8.8" fill="#475569">Çıktı: /var/ossec/logs/alerts/alerts.json</text>
+
+    <!-- Storage bar at bottom of VPS -->
+    <rect x="312" y="408" width="574" height="54" rx="6" fill="#FFFFFF" stroke="#64748B" stroke-width="1.5"/>
+    <text x="599" y="427" text-anchor="middle" font-size="9.5" font-weight="800" fill="#0F172A">Kalıcı Dosya &amp; Log Deposu (/opt/insider-defense &amp; /var/log/insider_defense)</text>
+    <text x="599" y="446" text-anchor="middle" font-size="8.8" fill="#475569">config.yaml | data/enrollment_&lt;user&gt;.json | checkpoints/profiles/*.npz | alerts.json | pytest (8/8 PASSED)</text>
+
+    <!-- Internal links inside Server -->
+    <line x1="446" y1="210" x2="446" y2="240" stroke="#0284C7" stroke-width="2" marker-end="url(#dp-arr)"/>
+    <text x="520" y="230" text-anchor="middle" font-size="8.5" font-weight="700" fill="#0369A1">AF_UNIX /var/run/insider_sensor.sock</text>
+
+    <path d="M 580 250 L 749 250 L 749 236" fill="none" stroke="#DC2626" stroke-width="1.8" marker-end="url(#dp-arr-red)"/>
+    <rect x="615" y="241" width="110" height="16" rx="3" fill="#FEF2F2" stroke="#FECACA" stroke-width="0.9"/>
+    <text x="670" y="252" text-anchor="middle" font-size="8.2" font-weight="700" fill="#B91C1C">SIGKILL / iptables</text>
+
+    <line x1="580" y1="330" x2="610" y2="330" stroke="#D97706" stroke-width="1.8" marker-end="url(#dp-arr)"/>
+  </g>
+
+  <!-- External Connections to Server -->
+  <line x1="226" y1="140" x2="310" y2="140" stroke="#0284C7" stroke-width="2.2" marker-end="url(#dp-arr)"/>
+  <text x="260" y="130" text-anchor="middle" font-size="8.8" font-weight="700" fill="#0369A1">SSH (TCP/22)</text>
+  <text x="260" y="154" text-anchor="middle" font-size="8" fill="#475569">NAT / WAN</text>
+
+  <line x1="226" y1="360" x2="310" y2="340" stroke="#7C3AED" stroke-width="1.8" stroke-dasharray="5,3" marker-end="url(#dp-arr)"/>
+  <text x="260" y="335" text-anchor="middle" font-size="8.3" font-weight="700" fill="#6D28D9">.npz Dağıtım</text>
+  <text x="260" y="366" text-anchor="middle" font-size="8" fill="#6D28D9">(Git / HTTPS)</text>
+</svg>

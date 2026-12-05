@@ -1,0 +1,142 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 500" width="920" height="500" font-family="Segoe UI, Arial, sans-serif">
+  <defs>
+    <marker id="c-arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#334155"/>
+    </marker>
+    <marker id="c-arr-blue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#0284C7"/>
+    </marker>
+    <marker id="c-arr-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#DC2626"/>
+    </marker>
+  </defs>
+
+  <rect width="920" height="500" fill="#FFFFFF" rx="8"/>
+
+  <!-- Layer 1: Sensor & IPC -->
+  <rect x="18" y="18" width="245" height="295" rx="8" fill="#F0F9FF" stroke="#0284C7" stroke-width="1.6" stroke-dasharray="6,3"/>
+  <text x="140" y="38" text-anchor="middle" font-size="11" font-weight="800" fill="#0369A1">1. ÇEKİRDEK / PTY SENSÖR KATMANI</text>
+
+  <!-- Component: keystroke_collector.c -->
+  <rect x="34" y="54" width="213" height="92" rx="6" fill="#FFFFFF" stroke="#0284C7" stroke-width="1.8"/>
+  <rect x="224" y="61" width="14" height="16" fill="#E0F2FE" stroke="#0284C7" stroke-width="1.2"/>
+  <rect x="220" y="64" width="6" height="4" fill="#FFFFFF" stroke="#0284C7" stroke-width="1"/>
+  <rect x="220" y="70" width="6" height="4" fill="#FFFFFF" stroke="#0284C7" stroke-width="1"/>
+  <text x="132" y="74" text-anchor="middle" font-size="9" fill="#0369A1" font-style="italic">&lt;&lt;component / C&gt;&gt;</text>
+  <text x="132" y="92" text-anchor="middle" font-size="11.5" font-weight="700" fill="#0F172A">keystroke_collector</text>
+  <text x="132" y="110" text-anchor="middle" font-size="9.2" fill="#475569">forkpty() Şeffaf /bin/bash</text>
+  <text x="132" y="124" text-anchor="middle" font-size="9.2" fill="#475569">CLOCK_MONOTONIC | ECHO Mask</text>
+  <text x="132" y="138" text-anchor="middle" font-size="9.2" fill="#475569">PR_SET_PDEATHSIG(SIGKILL)</text>
+
+  <!-- Component: CollectorDaemon -->
+  <rect x="34" y="198" width="213" height="96" rx="6" fill="#FFFFFF" stroke="#0284C7" stroke-width="1.8"/>
+  <rect x="224" y="205" width="14" height="16" fill="#E0F2FE" stroke="#0284C7" stroke-width="1.2"/>
+  <rect x="220" y="208" width="6" height="4" fill="#FFFFFF" stroke="#0284C7" stroke-width="1"/>
+  <rect x="220" y="214" width="6" height="4" fill="#FFFFFF" stroke="#0284C7" stroke-width="1"/>
+  <text x="132" y="218" text-anchor="middle" font-size="9" fill="#0369A1" font-style="italic">&lt;&lt;component / Python&gt;&gt;</text>
+  <text x="132" y="236" text-anchor="middle" font-size="11.5" font-weight="700" fill="#0F172A">CollectorDaemon</text>
+  <text x="132" y="254" text-anchor="middle" font-size="9.2" fill="#475569">AF_UNIX SOCK_DGRAM (0666)</text>
+  <text x="132" y="268" text-anchor="middle" font-size="9.2" fill="#475569">/var/run/insider_sensor.sock</text>
+  <text x="132" y="282" text-anchor="middle" font-size="9.2" fill="#475569">JSON Paket Ayrıştırma</text>
+
+  <!-- Arrow C -> CollectorDaemon -->
+  <line x1="140" y1="146" x2="140" y2="196" stroke="#0284C7" stroke-width="2" marker-end="url(#c-arr-blue)"/>
+  <text x="202" y="175" text-anchor="middle" font-size="8.8" font-weight="600" fill="#0369A1">UDP IPC (&lt;1 ms)</text>
+
+  <!-- Layer 2: AI Inference & Decision (System-of-Systems) -->
+  <rect x="292" y="18" width="320" height="464" rx="8" fill="#F5F3FF" stroke="#7C3AED" stroke-width="1.6" stroke-dasharray="6,3"/>
+  <text x="452" y="38" text-anchor="middle" font-size="11" font-weight="800" fill="#6D28D9">2. YAPAY ZEKA &amp; ORKESTRASYON (19.7 MB RAM)</text>
+
+  <!-- FeatureExtractor -->
+  <rect x="312" y="54" width="280" height="82" rx="6" fill="#FFFFFF" stroke="#7C3AED" stroke-width="1.8"/>
+  <text x="452" y="72" text-anchor="middle" font-size="9" fill="#6D28D9" font-style="italic">&lt;&lt;component&gt;&gt;</text>
+  <text x="452" y="90" text-anchor="middle" font-size="11.5" font-weight="700" fill="#0F172A">FeatureExtractor &amp; SessionBuffer</text>
+  <text x="452" y="107" text-anchor="middle" font-size="9.2" fill="#475569">30 Tuşluk Kayar Pencere (min_keys=8)</text>
+  <text x="452" y="122" text-anchor="middle" font-size="9.2" fill="#475569">Düşünme Molası Tavanı (&gt;2000ms -&gt; 1200ms)</text>
+
+  <!-- EdgeLSTMDetector -->
+  <rect x="312" y="162" width="280" height="90" rx="6" fill="#FFFFFF" stroke="#7C3AED" stroke-width="1.8"/>
+  <text x="452" y="180" text-anchor="middle" font-size="9" fill="#6D28D9" font-style="italic">&lt;&lt;component / Edge NumPy&gt;&gt;</text>
+  <text x="452" y="198" text-anchor="middle" font-size="11.5" font-weight="700" fill="#0F172A">EdgeLSTMDetector (Multi-User)</text>
+  <text x="452" y="215" text-anchor="middle" font-size="9.2" fill="#475569">2-Katmanlı 64-Birim LSTM (2.24e-8 Eşitlik)</text>
+  <text x="452" y="230" text-anchor="middle" font-size="9.2" fill="#475569">profiles/&lt;user&gt;.npz Sıcak Yükleme (Hot-Reload)</text>
+  <text x="452" y="244" text-anchor="middle" font-size="9.2" font-weight="700" fill="#6D28D9">Ortalama İnferans: 4.11 ms | ROC-AUC: 0.9898</text>
+
+  <!-- DefenseAgent (PPO) -->
+  <rect x="312" y="278" width="280" height="86" rx="6" fill="#FFFFFF" stroke="#7C3AED" stroke-width="1.8"/>
+  <text x="452" y="296" text-anchor="middle" font-size="9" fill="#6D28D9" font-style="italic">&lt;&lt;component / RL Policy&gt;&gt;</text>
+  <text x="452" y="314" text-anchor="middle" font-size="11.5" font-weight="700" fill="#0F172A">DefenseAgent (EdgePPOPolicy)</text>
+  <text x="452" y="331" text-anchor="middle" font-size="9.2" fill="#475569">SB3 PPO MLP (4-&gt;64-&gt;64-&gt;5 Tanh) + Güvenlik Politikası</text>
+  <text x="452" y="346" text-anchor="middle" font-size="9.2" fill="#475569">Durum: [Risk, EMA, Streak, Bağlam] | Streak &gt;= 3 Şartı</text>
+
+  <!-- DefenseOrchestrator -->
+  <rect x="312" y="390" width="280" height="76" rx="6" fill="#EDE9FE" stroke="#6D28D9" stroke-width="2"/>
+  <text x="452" y="408" text-anchor="middle" font-size="9" fill="#5B21B6" font-style="italic">&lt;&lt;component / systemd Daemon&gt;&gt;</text>
+  <text x="452" y="426" text-anchor="middle" font-size="11.5" font-weight="800" fill="#0F172A">DefenseOrchestrator</text>
+  <text x="452" y="443" text-anchor="middle" font-size="9.2" fill="#334155">CPUQuota=5% | MemoryMax=512M | Restart=always</text>
+  <text x="452" y="457" text-anchor="middle" font-size="9.2" fill="#334155">Oturum İzolasyonu &amp; Tekrarlı İhlal Eskalasyonu</text>
+
+  <!-- Arrows inside Layer 2 -->
+  <line x1="247" y1="246" x2="275" y2="246" stroke="#334155" stroke-width="1.8"/>
+  <line x1="275" y1="246" x2="275" y2="95" stroke="#334155" stroke-width="1.8"/>
+  <line x1="275" y1="95" x2="310" y2="95" stroke="#334155" stroke-width="1.8" marker-end="url(#c-arr)"/>
+
+  <line x1="452" y1="136" x2="452" y2="160" stroke="#7C3AED" stroke-width="1.8" marker-end="url(#c-arr)"/>
+  <line x1="452" y1="252" x2="452" y2="276" stroke="#7C3AED" stroke-width="1.8" marker-end="url(#c-arr)"/>
+  <line x1="452" y1="364" x2="452" y2="388" stroke="#7C3AED" stroke-width="1.8" marker-end="url(#c-arr)"/>
+
+  <!-- Layer 3: Actuators & SIEM -->
+  <rect x="642" y="18" width="260" height="464" rx="8" fill="#FEF2F2" stroke="#DC2626" stroke-width="1.6" stroke-dasharray="6,3"/>
+  <text x="772" y="38" text-anchor="middle" font-size="11" font-weight="800" fill="#991B1B">3. MÜDAHALE &amp; SIEM KATMANI</text>
+
+  <!-- SessionManager -->
+  <rect x="660" y="56" width="224" height="84" rx="6" fill="#FFFFFF" stroke="#DC2626" stroke-width="1.8"/>
+  <text x="772" y="74" text-anchor="middle" font-size="9" fill="#B91C1C" font-style="italic">&lt;&lt;component / Actuator&gt;&gt;</text>
+  <text x="772" y="92" text-anchor="middle" font-size="11.5" font-weight="700" fill="#0F172A">SessionManager</text>
+  <text x="772" y="109" text-anchor="middle" font-size="9.2" fill="#475569">Cerrahi PID SIGKILL (os.kill)</text>
+  <text x="772" y="124" text-anchor="middle" font-size="9.2" fill="#475569">Kardeş Oturum Koruma Garantisi</text>
+
+  <!-- FirewallManager -->
+  <rect x="660" y="164" width="224" height="92" rx="6" fill="#FFFFFF" stroke="#DC2626" stroke-width="1.8"/>
+  <text x="772" y="182" text-anchor="middle" font-size="9" fill="#B91C1C" font-style="italic">&lt;&lt;component / Netfilter&gt;&gt;</text>
+  <text x="772" y="200" text-anchor="middle" font-size="11.5" font-weight="700" fill="#0F172A">FirewallManager</text>
+  <text x="772" y="217" text-anchor="middle" font-size="9.2" fill="#475569">iptables INSIDER_DEFENSE (DROP)</text>
+  <text x="772" y="232" text-anchor="middle" font-size="9.2" fill="#475569">whitelist_ips + Otomatik TTL Unblock</text>
+  <text x="772" y="246" text-anchor="middle" font-size="9.2" fill="#475569">Tekil Kural Tekilleştirme</text>
+
+  <!-- WazuhLogger -->
+  <rect x="660" y="280" width="224" height="88" rx="6" fill="#FFFBEB" stroke="#D97706" stroke-width="1.8"/>
+  <text x="772" y="298" text-anchor="middle" font-size="9" fill="#B45309" font-style="italic">&lt;&lt;component / SIEM&gt;&gt;</text>
+  <text x="772" y="316" text-anchor="middle" font-size="11.5" font-weight="700" fill="#0F172A">WazuhLogger &amp; SIEM</text>
+  <text x="772" y="333" text-anchor="middle" font-size="9.2" fill="#475569">/var/log/insider_defense/alerts.json</text>
+  <text x="772" y="348" text-anchor="middle" font-size="9.2" fill="#475569">Wazuh 4.14.11 Rules 100200-100203</text>
+  <text x="772" y="362" text-anchor="middle" font-size="9.2" fill="#92400E">MITRE T1078 / T1021.004 + auditd</text>
+
+  <!-- CLI & Training Package -->
+  <rect x="18" y="336" width="245" height="146" rx="8" fill="#ECFDF5" stroke="#059669" stroke-width="1.6" stroke-dasharray="6,3"/>
+  <text x="140" y="356" text-anchor="middle" font-size="11" font-weight="800" fill="#047857">4. YÖNETİM CLI &amp; EĞİTİM</text>
+  <rect x="34" y="368" width="213" height="100" rx="6" fill="#FFFFFF" stroke="#059669" stroke-width="1.8"/>
+  <text x="140" y="386" text-anchor="middle" font-size="9" fill="#047857" font-style="italic">&lt;&lt;component / CLI&gt;&gt;</text>
+  <text x="140" y="404" text-anchor="middle" font-size="11.5" font-weight="700" fill="#0F172A">insider-defense CLI</text>
+  <text x="140" y="421" text-anchor="middle" font-size="9.2" fill="#475569">serve | status | enroll | unblock</text>
+  <text x="140" y="435" text-anchor="middle" font-size="9.2" fill="#475569">whitelist | add-tester | siem | test</text>
+  <text x="140" y="450" text-anchor="middle" font-size="9.2" fill="#047857">install.sh Tek Satır VPS Kurulumu</text>
+
+  <!-- Artifact Box: Config & Checkpoints -->
+  <rect x="660" y="392" width="224" height="74" rx="6" fill="#F8FAFC" stroke="#475569" stroke-width="1.6"/>
+  <text x="772" y="410" text-anchor="middle" font-size="9" fill="#475569" font-style="italic">&lt;&lt;artifacts&gt;&gt;</text>
+  <text x="772" y="428" text-anchor="middle" font-size="10.8" font-weight="700" fill="#0F172A">config.yaml &amp; .npz Profilleri</text>
+  <text x="772" y="445" text-anchor="middle" font-size="9" fill="#475569">edge_models.npz (231 KB)</text>
+  <text x="772" y="459" text-anchor="middle" font-size="9" fill="#475569">profiles/&lt;user&gt;.npz + tests/ (8/8)</text>
+
+  <!-- Arrows from Orchestrator to Layer 3 -->
+  <line x1="592" y1="415" x2="624" y2="415" stroke="#DC2626" stroke-width="1.8"/>
+  <line x1="624" y1="98" x2="624" y2="415" stroke="#DC2626" stroke-width="1.8"/>
+  <line x1="624" y1="98" x2="658" y2="98" stroke="#DC2626" stroke-width="1.8" marker-end="url(#c-arr-red)"/>
+  <line x1="624" y1="210" x2="658" y2="210" stroke="#DC2626" stroke-width="1.8" marker-end="url(#c-arr-red)"/>
+  <line x1="624" y1="324" x2="658" y2="324" stroke="#D97706" stroke-width="1.8" marker-end="url(#c-arr)"/>
+  <line x1="592" y1="432" x2="658" y2="432" stroke="#475569" stroke-width="1.5" stroke-dasharray="4,3" marker-end="url(#c-arr)"/>
+
+  <!-- Arrow CLI -> Orchestrator -->
+  <line x1="247" y1="428" x2="310" y2="428" stroke="#059669" stroke-width="1.8" marker-end="url(#c-arr)"/>
+</svg>
