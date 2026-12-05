@@ -80,6 +80,8 @@ class DefenseOrchestrator:
         # Rolling Session Tracking
         self.session_ema_risk: Dict[str, float] = {}
         self.session_consec_anomalies: Dict[str, int] = {}
+        self.terminated_sessions = set()
+        self.ip_offense_count: Dict[str, int] = {}
 
         # Warm up PyTorch LSTM & SB3 PPO to avoid cold-start latency spike on first real keystroke
         try:
@@ -107,6 +109,10 @@ class DefenseOrchestrator:
         session_id = event.get("session_id", "unknown_session")
         user = event.get("user", "unknown_user")
         src_ip = event.get("src_ip", "127.0.0.1")
+
+        # Drop any queued packets belonging to an already-terminated session
+        if session_id in self.terminated_sessions:
+            return {"status": "terminated_ignored", "session_id": session_id}
 
         # 1. Feature Extraction
         feature_matrix = self.extractor.process_event(event)
@@ -140,12 +146,22 @@ class DefenseOrchestrator:
         # Print live status to console
         print(f"[!] [ANALYSIS #{count}] user={user} | Risk: {risk_score:.3f} | EMA: {ema_risk:.3f} | Streak: {streak} | Action: {action_name} | Latency: {latency_ms:.2f}ms")
 
-        # 4. Autonomous Enforcement
+        # 4. Autonomous Enforcement (Surgical PID termination first; repeat offender IP -> iptables isolation)
         if action_name == "TERMINATE_SESSION":
+            offenses = self.ip_offense_count.get(src_ip, 0) + 1
+            self.ip_offense_count[src_ip] = offenses
             self.session_mgr.terminate_session(session_id, username=user)
+            if offenses >= 2:
+                action_id, action_name = 4, "ISOLATE_IP"
+                self.firewall.block_ip(src_ip)
+            self.terminated_sessions.add(session_id)
+            self.extractor.clear_session(session_id)
         elif action_name == "ISOLATE_IP":
+            self.ip_offense_count[src_ip] = self.ip_offense_count.get(src_ip, 0) + 1
             self.session_mgr.terminate_session(session_id, username=user)
             self.firewall.block_ip(src_ip)
+            self.terminated_sessions.add(session_id)
+            self.extractor.clear_session(session_id)
 
         # 5. Wazuh SIEM Security Event (matches rules 100200-100203)
         event_type = "anomaly_detected" if action_name != "ALLOW" else "keystroke_analysis"
