@@ -107,11 +107,36 @@ def flights_to_feature_matrix(flights_ms: list, window_size: int = 30, min_keys:
     return feat
 
 
+def load_other_real_human_profiles(data_dir: str, exclude_user: str) -> list:
+    """
+    Loads real recorded flight times from OTHER enrolled humans (`data/enrollment_*.json`)
+    so multi-user VPS enrollments learn real human-vs-human impostor discrimination.
+    """
+    other_flights = []
+    if not os.path.isdir(data_dir):
+        return other_flights
+    for fname in sorted(os.listdir(data_dir)):
+        if fname.startswith("enrollment_") and fname.endswith(".json"):
+            uname = fname[len("enrollment_"):-len(".json")]
+            if uname == exclude_user:
+                continue
+            try:
+                with open(os.path.join(data_dir, fname), "r", encoding="utf-8") as f:
+                    fl = [v for v in json.load(f).get("flights_ms", []) if 20.0 <= v <= 1800.0]
+                if len(fl) >= 20:
+                    other_flights.append((uname, np.array(fl, dtype=np.float32)))
+            except Exception:
+                continue
+    return other_flights
+
+
 def build_training_dataset(real_flights: list, samples_per_class: int = 1200,
-                           window_size: int = 30, min_keys: int = 8):
+                           window_size: int = 30, min_keys: int = 8,
+                           other_humans: list = None):
     """
-    Constructs balanced Class 0 (authorized user) and Class 1 (impostors/bots) tensors.
+    Constructs balanced Class 0 (authorized user) and Class 1 (real other humans + impostors/bots) tensors.
     """
+    other_humans = other_humans or []
     # Filter natural in-command flights (< 2000ms) to learn the user's true typing cadence
     core_flights = np.array([f for f in real_flights if 20.0 <= f <= 1800.0], dtype=np.float32)
     if len(core_flights) < 20:
@@ -158,33 +183,44 @@ def build_training_dataset(real_flights: list, samples_per_class: int = 1200,
     X_pos = X_list[:samples_per_class]
     y_pos = y_list[:samples_per_class]
 
-    # --- CLASS 1: Impostors / Insider Threats (4 diverse threat profiles) ---
+    # --- CLASS 1: Impostors / Insider Threats (Real other humans + 4 diverse threat profiles) ---
     X_neg = []
     y_neg = []
+    if other_humans:
+        names = [u for u, _ in other_humans]
+        print(f"[+] Gerçek insan çapraz eğitimi aktif! Diğer kullanıcı profilleri (Class 1): {', '.join(names)}")
+
     for i in range(samples_per_class):
         seq_len = int(np.random.randint(min_keys, window_size + 1))
-        attack_type = i % 4
 
-        if attack_type == 0:
-            # Type A: Automated script / copy-paste / robotic super-fast bursts (5 - 40 ms)
-            seq = np.random.uniform(5.0, 42.0, size=seq_len).tolist()
-        elif attack_type == 1:
-            # Type B: Slow / hesitant unfamiliar attacker (480 - 1150 ms)
-            seq = np.clip(np.random.normal(loc=max(520.0, user_mean * 2.8), scale=160.0, size=seq_len), 320.0, 1800.0).tolist()
-        elif attack_type == 2:
-            # Type C: Erratic bursty attacker (alternating ultra-fast & long erratic stalls)
-            seq = []
-            for _ in range(seq_len):
-                if np.random.rand() < 0.5:
-                    seq.append(float(np.random.uniform(10.0, 48.0)))
-                else:
-                    seq.append(float(np.random.uniform(550.0, 1500.0)))
+        # If other real human profiles exist on this server/VPS, devote 35% of Class 1 to them
+        if other_humans and (i % 10 < 4):
+            _, imp_arr = other_humans[i % len(other_humans)]
+            sampled = np.random.choice(imp_arr, size=seq_len, replace=True)
+            jitter = np.random.normal(1.0, 0.08, size=seq_len)
+            seq = np.clip(sampled * jitter, 20.0, 1800.0).tolist()
         else:
-            # Type D: Different-speed human impostor (significantly faster or slower than authorized user)
-            if np.random.rand() < 0.5 and user_mean > 110.0:
-                seq = np.clip(np.random.normal(loc=user_mean * 0.38, scale=12.0, size=seq_len), 15.0, 90.0).tolist()
+            attack_type = i % 4
+            if attack_type == 0:
+                # Type A: Automated script / copy-paste / robotic super-fast bursts (5 - 42 ms)
+                seq = np.random.uniform(5.0, 42.0, size=seq_len).tolist()
+            elif attack_type == 1:
+                # Type B: Slow / hesitant unfamiliar attacker
+                seq = np.clip(np.random.normal(loc=max(520.0, user_mean * 2.8), scale=160.0, size=seq_len), 320.0, 1800.0).tolist()
+            elif attack_type == 2:
+                # Type C: Erratic bursty attacker (alternating ultra-fast & long erratic stalls)
+                seq = []
+                for _ in range(seq_len):
+                    if np.random.rand() < 0.5:
+                        seq.append(float(np.random.uniform(10.0, 48.0)))
+                    else:
+                        seq.append(float(np.random.uniform(550.0, 1500.0)))
             else:
-                seq = np.clip(np.random.normal(loc=max(420.0, user_mean * 2.2), scale=90.0, size=seq_len), 280.0, 1400.0).tolist()
+                # Type D: Different-speed human impostor (significantly faster or slower than authorized user)
+                if np.random.rand() < 0.5 and user_mean > 110.0:
+                    seq = np.clip(np.random.normal(loc=user_mean * 0.38, scale=12.0, size=seq_len), 15.0, 90.0).tolist()
+                else:
+                    seq = np.clip(np.random.normal(loc=max(420.0, user_mean * 2.2), scale=90.0, size=seq_len), 280.0, 1400.0).tolist()
 
         feat = flights_to_feature_matrix(seq, window_size=window_size, min_keys=min_keys)
         if feat is not None:
@@ -199,7 +235,9 @@ def build_training_dataset(real_flights: list, samples_per_class: int = 1200,
 
 
 def train_personalized_model(X: np.ndarray, y: np.ndarray, core_flights: np.ndarray,
-                             save_path: str, epochs: int = 20, batch_size: int = 32, lr: float = 0.0015):
+                             save_path: str, username: str = "ardaozcan",
+                             set_default: bool = False,
+                             epochs: int = 20, batch_size: int = 32, lr: float = 0.0015):
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     print(f"[*] Kişiselleştirilmiş LSTM Eğitimi Başlıyor (Device: {device}, Toplam Örnek: {len(X)})...")
 
@@ -258,10 +296,20 @@ def train_personalized_model(X: np.ndarray, y: np.ndarray, core_flights: np.ndar
     torch.save(model.state_dict(), save_path)
     print(f"[+] Kişiselleştirilmiş model kaydedildi: {save_path}")
 
-    # Automatically export lightweight Zero-PyTorch Edge archive for systemd daemon
+    # Export per-user Edge NumPy profile (`checkpoints/profiles/<user>.npz`) for instant hot-reload
     try:
         from scripts.export_edge_models import export_edge_bundle
-        export_edge_bundle(lstm_ckpt=save_path)
+        profiles_dir = os.path.join(BASE_DIR, "checkpoints", "profiles")
+        os.makedirs(profiles_dir, exist_ok=True)
+        safe_user = "".join(c for c in username if c.isalnum() or c in ("_", "-", "."))
+        user_npz = os.path.join(profiles_dir, f"{safe_user}.npz")
+        export_edge_bundle(lstm_ckpt=save_path, out_path=user_npz)
+        print(f"[+] Çok kullanıcılı profil hazır (daemon otomatik sıcak-yükler): {user_npz}")
+
+        default_npz = os.path.join(BASE_DIR, "checkpoints", "edge_models.npz")
+        if set_default or not os.path.exists(default_npz):
+            shutil.copy2(user_npz, default_npz)
+            print(f"[+] Varsayılan Edge modeli güncellendi: {default_npz}")
     except Exception as e:
         print(f"[!] Edge bundle export atlandı: {e}")
 
@@ -288,9 +336,14 @@ def main():
     parser = argparse.ArgumentParser(description="Enroll authorized user keystroke profile & calibrate LSTM")
     parser.add_argument("--user", default=os.environ.get("USER", "ardaozcan"), help="Authorized username")
     parser.add_argument("--epochs", type=int, default=20, help="Training epochs")
-    parser.add_argument("--save", default=os.path.join(BASE_DIR, "checkpoints", "lstm_anomaly_model.pt"))
+    parser.add_argument("--save", default="", help="Optional PyTorch checkpoint save path")
+    parser.add_argument("--set-default", action="store_true", help="Also set this user's profile as default edge_models.npz")
     parser.add_argument("--from-file", default="", help="Reuse previously recorded enrollment JSON file")
     args = parser.parse_args()
+
+    safe_user = "".join(c for c in args.user if c.isalnum() or c in ("_", "-", "."))
+    save_path = args.save or os.path.join(BASE_DIR, "checkpoints", "profiles", f"{safe_user}.pt")
+    os.makedirs(os.path.dirname(save_path), exist_ok=True)
 
     data_dir = os.path.join(BASE_DIR, "data")
     os.makedirs(data_dir, exist_ok=True)
@@ -318,8 +371,15 @@ def main():
             json.dump({"user": args.user, "timestamp": time.time(), "flights_ms": real_flights}, f, indent=2)
         print(f"\n[+] Ham profil verisi kaydedildi: {profile_path}")
 
-    X, y, core_flights = build_training_dataset(real_flights)
-    train_personalized_model(X, y, core_flights, save_path=args.save, epochs=args.epochs)
+    other_humans = load_other_real_human_profiles(data_dir, exclude_user=safe_user)
+    X, y, core_flights = build_training_dataset(real_flights, other_humans=other_humans)
+    train_personalized_model(
+        X, y, core_flights,
+        save_path=save_path,
+        username=safe_user,
+        set_default=args.set_default,
+        epochs=args.epochs,
+    )
 
 
 if __name__ == "__main__":

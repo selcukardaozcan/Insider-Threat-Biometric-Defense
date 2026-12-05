@@ -86,21 +86,49 @@ def test_defense_agent_strict_streak_guard():
 
 
 def test_firewall_loopback_protection_and_deduplication():
-    fw = FirewallManager.__new__(FirewallManager)
-    fw.backend = "iptables"
-    fw.chain = "INSIDER_DEFENSE"
+    import time
+    fw = FirewallManager(backend="iptables", chain="INSIDER_DEFENSE", whitelist_ips=["198.51.100.10"], block_duration_minutes=0.005)
     fw.is_linux = False  # Mock mode for unit test safety
-    fw.blocked_ips = set()
 
     assert fw.block_ip("127.0.0.1") is False
     assert fw.block_ip("localhost") is False
     assert fw.block_ip("::1") is False
+    # Whitelisted VPS admin IP must NEVER be blocked
+    assert fw.block_ip("198.51.100.10") is False
 
     assert fw.block_ip("203.0.113.45") is True
     assert "203.0.113.45" in fw.blocked_ips
     # Second call should deduplicate cleanly
     assert fw.block_ip("203.0.113.45") is True
     assert len(fw.blocked_ips) == 1
+
+    # Verify automatic TTL unblocking (0.005 min = 0.3s)
+    time.sleep(0.5)
+    assert "203.0.113.45" not in fw.blocked_ips
+
+
+def test_orchestrator_multi_user_profile_routing_and_hot_reload():
+    import shutil
+    edge_npz = os.path.join(BASE_DIR, "checkpoints", "edge_models.npz")
+    if not os.path.exists(edge_npz):
+        pytest.skip("edge_models.npz not present in workspace")
+
+    from src.defense.orchestrator import DefenseOrchestrator
+    with tempfile.TemporaryDirectory() as tmpdir:
+        orch = DefenseOrchestrator(config_path=os.path.join(BASE_DIR, "config", "config.yaml"))
+        orch.profiles_dir = tmpdir
+        orch.user_models.clear()
+
+        # Unknown user falls back to default
+        _, label_default = orch._get_model_for_user("unregistered_user")
+        assert label_default == "default"
+
+        # Drop a new profile dynamically -> orchestrator must hot-reload without restart
+        dst = os.path.join(tmpdir, "tester_ali.npz")
+        shutil.copy2(edge_npz, dst)
+        model_ali, label_ali = orch._get_model_for_user("tester_ali")
+        assert label_ali == "profile:tester_ali"
+        assert model_ali is not None
 
 
 def test_session_manager_dead_pid_does_not_fallback_kill_siblings(monkeypatch):

@@ -44,8 +44,11 @@ reinforcement_learning:
 
 firewall:
   backend: "iptables"         # "iptables" or "ufw"
-  block_duration_minutes: 60
-  jail_chain: "INSIDER_DEFENSE"
+  block_duration_minutes: 15  # Auto-unblock TTL (minutes); prevents permanent lockout
+  chain: "INSIDER_DEFENSE"
+  whitelist_ips:              # Admin / Tailscale IPs that can NEVER be blocked
+    - "127.0.0.1"
+    - "::1"
 
 wazuh:
   enabled: true
