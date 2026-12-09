@@ -40,8 +40,19 @@ echo "  AUTONOMOUS INSIDER THREAT BIOMETRIC DEFENSE — KURULUM"
 echo "==================================================================="
 
 echo "[1/6] Sistem paketleri kontrol ediliyor (gcc, make, python3, iptables, auditd)..."
-apt-get update -qq
-apt-get install -y -qq build-essential gcc make python3 python3-venv python3-pip iptables auditd git curl
+MISSING_PKGS=0
+for bin_cmd in gcc make python3 iptables auditctl git curl; do
+    if ! command -v "$bin_cmd" >/dev/null 2>&1; then
+        MISSING_PKGS=1
+        break
+    fi
+done
+if [ "$MISSING_PKGS" -eq 1 ]; then
+    apt-get update -qq -o Acquire::CompressionTypes::Order::=gz || apt-get update -qq || true
+    apt-get install -y -qq build-essential gcc make python3 python3-venv python3-pip iptables auditd git curl
+else
+    echo "    [+] Tüm gerekli sistem paketleri zaten kurulu (apt atlandı)."
+fi
 
 if [ "$LOCAL_MODE" -eq 1 ]; then
     INSTALL_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
