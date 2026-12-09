@@ -85,9 +85,10 @@ if [ -f "$INSTALL_DIR/config/auditd_insider_defense.rules" ]; then
     augenrules --load >/dev/null 2>&1 || systemctl restart auditd || true
 fi
 
-# Make checkpoints/profiles writable for enrolled users via CLI
+# Make checkpoints/profiles & data sticky-writable (1777) so non-sudo VPS testers can enroll
+# their own profiles without being able to overwrite/delete other users' files
 mkdir -p "$INSTALL_DIR/checkpoints/profiles" "$INSTALL_DIR/data" /var/log/insider_defense
-chmod 775 "$INSTALL_DIR/checkpoints/profiles" "$INSTALL_DIR/data"
+chmod 1777 "$INSTALL_DIR/checkpoints/profiles" "$INSTALL_DIR/data"
 
 cat << EOF > /usr/local/bin/insider-defense
 #!/usr/bin/env bash
