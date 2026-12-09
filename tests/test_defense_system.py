@@ -199,3 +199,215 @@ def test_edge_numpy_vs_pytorch_bit_equivalence():
         max_diff = max(max_diff, diff)
 
     assert max_diff < 1e-5, f"Edge NumPy diverged from PyTorch by {max_diff}"
+
+
+def test_session_manager_real_rate_limit_and_audit_increase(monkeypatch):
+    """Verifies real SIGUSR1/SIGUSR2 TTY throttle signaling and auditctl elevation."""
+    import signal as _sig
+
+    mgr = SessionManager()
+    mgr.is_linux = True
+    mgr.has_auditctl = True
+    mgr.has_logger = False
+
+    sent_signals = []
+    audit_cmds = []
+
+    def fake_kill(pid, sig):
+        sent_signals.append((pid, sig))
+
+    class FakeRes:
+        returncode = 0
+        stderr = ""
+
+    def fake_run(cmd, *args, **kwargs):
+        audit_cmds.append(cmd)
+        return FakeRes()
+
+    monkeypatch.setattr("os.kill", fake_kill)
+    monkeypatch.setattr("subprocess.run", fake_run)
+    monkeypatch.setattr(mgr, "_resolve_uid", lambda u: 1001)
+
+    # Ensure signal attributes exist even when test runs on Windows
+    if not hasattr(_sig, "SIGUSR1"):
+        monkeypatch.setattr(_sig, "SIGUSR1", 10, raising=False)
+    if not hasattr(_sig, "SIGUSR2"):
+        monkeypatch.setattr(_sig, "SIGUSR2", 12, raising=False)
+
+    assert mgr.increase_audit("tester1", "sess_tester1_4321") is True
+    assert any("auditctl" in c[0] and "-a" in c and "auid=1001" in c for c in audit_cmds)
+
+    assert mgr.apply_rate_limit("sess_tester1_4321") is True
+    assert (4321, _sig.SIGUSR1) in sent_signals
+
+    # Recovery to ALLOW clears TTY throttle via SIGUSR2
+    assert mgr.clear_rate_limit("sess_tester1_4321") is True
+    assert (4321, _sig.SIGUSR2) in sent_signals
+
+    # Clearing audit removes temporary auditctl rule
+    assert mgr.clear_audit("tester1") is True
+    assert any("auditctl" in c[0] and "-d" in c and "auid=1001" in c for c in audit_cmds)
+
+
+def test_firewall_kernel_desync_recovery_after_cli_unblock(monkeypatch):
+    """
+    If admin runs `sudo insider-defense unblock <ip>` externally, FirewallManager
+    must detect via `iptables -C` that the IP is no longer blocked in kernel and
+    re-apply DROP when the attacker returns.
+    """
+    fw = FirewallManager(backend="iptables", chain="INSIDER_DEFENSE", block_duration_minutes=0)
+    fw.is_linux = True
+
+    kernel_rules = set()
+
+    class FakeRes:
+        def __init__(self, rc):
+            self.returncode = rc
+            self.stdout = ""
+            self.stderr = ""
+
+    def fake_run(cmd, *args, **kwargs):
+        if cmd[:2] == ["iptables", "-C"]:
+            ip = cmd[cmd.index("-s") + 1]
+            return FakeRes(0 if ip in kernel_rules else 1)
+        if cmd[:2] == ["iptables", "-I"]:
+            ip = cmd[cmd.index("-s") + 1]
+            kernel_rules.add(ip)
+            return FakeRes(0)
+        return FakeRes(0)
+
+    monkeypatch.setattr("subprocess.run", fake_run)
+
+    # 1. Daemon blocks attacker IP
+    assert fw.block_ip("198.51.100.77") is True
+    assert "198.51.100.77" in kernel_rules
+
+    # 2. External CLI flushes kernel rule directly without touching daemon RAM
+    kernel_rules.discard("198.51.100.77")
+    assert "198.51.100.77" in fw.blocked_ips  # stale RAM set
+
+    # 3. Attacker returns -> FirewallManager queries kernel (-C) and re-blocks!
+    assert fw.block_ip("198.51.100.77") is True
+    assert "198.51.100.77" in kernel_rules
+
+
+def test_orchestrator_monitor_mode_and_unenrolled_guard():
+    """
+    Safety invariant for multi-user VPS:
+    - Unenrolled users (`unenrolled_policy: monitor`) MUST NOT be killed while running `enroll`.
+    - `defense_mode: monitor` MUST NOT kill or block even enrolled users.
+    """
+    import yaml
+    from src.defense.orchestrator import DefenseOrchestrator
+
+    class HighRiskDetector:
+        def predict_risk(self, feat, device="cpu"):
+            return 0.99
+
+    with tempfile.TemporaryDirectory() as tmpdir:
+        cfg_path = os.path.join(tmpdir, "config.yaml")
+        log_path = os.path.join(tmpdir, "alerts.json")
+        with open(cfg_path, "w", encoding="utf-8") as f:
+            yaml.safe_dump({
+                "system": {"defense_mode": "autonomous", "unenrolled_policy": "monitor"},
+                "sensor": {"min_keystrokes_for_inference": 8, "session_timeout_seconds": 300},
+                "feature_extraction": {"window_size": 30},
+                "wazuh": {"log_file": log_path, "socket_path": ""},
+                "firewall": {"whitelist_ips": ["127.0.0.1"]},
+            }, f)
+
+        orch = DefenseOrchestrator(config_path=cfg_path)
+        orch.profiles_dir = os.path.join(tmpdir, "empty_profiles")
+        os.makedirs(orch.profiles_dir, exist_ok=True)
+        orch.user_models.clear()
+        orch.lstm = HighRiskDetector()
+        orch.session_mgr.is_linux = False
+        orch.firewall.is_linux = False
+
+        # Send 12 keystrokes from brand-new unenrolled user `new_friend`
+        res = None
+        ts = 1000.0
+        for _ in range(12):
+            ts += 30.0
+            res = orch.process_keystroke_event({
+                "session_id": "sess_new_friend_5555",
+                "user": "new_friend",
+                "src_ip": "203.0.113.99",
+                "flight_time_ms": 30.0,
+                "timestamp_ms": ts,
+            })
+
+        assert res is not None
+        assert res["enforced"] is False
+        assert res["defense_mode"] == "monitor-unenrolled"
+        assert "sess_new_friend_5555" not in orch.terminated_sessions
+        assert "203.0.113.99" not in orch.firewall.blocked_ips
+
+
+def test_orchestrator_config_hot_reload_and_session_ttl_eviction():
+    """Verifies zero-downtime config.yaml hot-reload and idle session TTL memory cleanup."""
+    import time
+    import yaml
+    from src.defense.orchestrator import DefenseOrchestrator
+
+    with tempfile.TemporaryDirectory() as tmpdir:
+        cfg_path = os.path.join(tmpdir, "config.yaml")
+        log_path = os.path.join(tmpdir, "alerts.json")
+        cfg = {
+            "system": {"defense_mode": "autonomous", "unenrolled_policy": "monitor"},
+            "sensor": {"min_keystrokes_for_inference": 8, "session_timeout_seconds": 10},
+            "feature_extraction": {"window_size": 30, "thinking_pause_ms": 2000, "thinking_pause_cap_ms": 1200},
+            "model": {"anomaly_threshold": 0.75},
+            "reinforcement_learning": {"min_streak_for_terminate": 3},
+            "firewall": {"whitelist_ips": ["127.0.0.1"], "block_duration_minutes": 15},
+            "wazuh": {"log_file": log_path, "socket_path": ""},
+        }
+        with open(cfg_path, "w", encoding="utf-8") as f:
+            yaml.safe_dump(cfg, f)
+
+        orch = DefenseOrchestrator(config_path=cfg_path)
+        assert orch.defense_mode == "autonomous"
+        assert orch.agent.min_streak_for_terminate == 3
+        assert "100.64.0.10" not in orch.firewall.whitelist_ips
+
+        # Modify config.yaml on disk and bump mtime
+        cfg["system"]["defense_mode"] = "monitor"
+        cfg["reinforcement_learning"]["min_streak_for_terminate"] = 5
+        cfg["firewall"]["whitelist_ips"].append("100.64.0.10")
+        with open(cfg_path, "w", encoding="utf-8") as f:
+            yaml.safe_dump(cfg, f)
+        os.utime(cfg_path, (time.time() + 5, time.time() + 5))
+
+        orch._maybe_reload_config(force=True)
+        assert orch.defense_mode == "monitor"
+        assert orch.agent.min_streak_for_terminate == 5
+        assert "100.64.0.10" in orch.firewall.whitelist_ips
+
+        # Feed a session and simulate TTL expiration
+        orch.extractor.process_event({"session_id": "sess_old_1", "flight_time_ms": 140.0, "timestamp_ms": 1000.0})
+        orch.session_ema_risk["sess_old_1"] = 0.2
+        orch.session_users["sess_old_1"] = "olduser"
+        future_now = orch.extractor.sessions["sess_old_1"].last_activity_ts + 25.0
+        evicted = orch.evict_stale_sessions(now=future_now)
+        assert evicted == 1
+        assert "sess_old_1" not in orch.extractor.sessions
+        assert "sess_old_1" not in orch.session_ema_risk
+
+
+def test_dynamic_rl_context_and_configurable_thresholds():
+    """Verifies dynamic RL thresholds and real privilege/session-maturity context scoring."""
+    agent = DefenseAgent(
+        preloaded_model=None,
+        audit_threshold=0.50,
+        rate_limit_threshold=0.65,
+        terminate_threshold=0.85,
+        min_streak_for_terminate=4,
+    )
+    # Streak 3 (0.6) should still be capped to <= 2 when min_streak_for_terminate=4
+    act, name = agent.decide_action(np.array([0.90, 0.88, 0.6, 0.8], dtype=np.float32))
+    assert act <= 2 and name == "RATE_LIMIT"
+
+    # Streak 4 (0.8) unlocks TERMINATE_SESSION
+    act4, name4 = agent.decide_action(np.array([0.86, 0.82, 0.8, 0.8], dtype=np.float32))
+    assert act4 == 3 and name4 == "TERMINATE_SESSION"
+

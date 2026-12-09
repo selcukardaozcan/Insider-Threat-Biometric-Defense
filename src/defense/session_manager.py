@@ -1,46 +1,185 @@
 """
-SSH Session Termination Module
-Terminates compromised SSH sessions instantly upon threat confirmation.
+SSH Session Enforcement & Kernel Audit Module
+Executes real Linux OS-level actions for autonomous defense stages:
+  - Action 1 (AUDIT_INCREASE): Elevates per-user kernel auditd execve logging + syslog alert
+  - Action 2 (RATE_LIMIT):     Signals C PTY sensor via SIGUSR1 (250ms TTY tarpit) / SIGUSR2 (clear)
+  - Action 3 (TERMINATE):      Surgical PID SIGKILL (PR_SET_PDEATHSIG kills child bash instantly)
 """
 
-import subprocess
-import shutil
 import os
-
-
-from typing import Optional
+import signal
+import shutil
+import subprocess
+from typing import Dict, Optional, Set
 
 
 class SessionManager:
     def __init__(self):
         self.is_linux = shutil.which("pkill") is not None or shutil.which("loginctl") is not None
+        self.has_auditctl = shutil.which("auditctl") is not None
+        self.has_logger = shutil.which("logger") is not None
+        self.elevated_audit_uids: Dict[str, int] = {}
+        self.rate_limited_sessions: Set[str] = set()
+
+    @staticmethod
+    def extract_pid(session_id: str) -> Optional[int]:
+        """Extracts collector PID embedded in session_id (e.g., sess_username_1234)."""
+        if not session_id:
+            return None
+        parts = session_id.split("_")
+        if len(parts) >= 3 and parts[-1].isdigit():
+            return int(parts[-1])
+        return None
+
+    def _resolve_uid(self, username: str) -> Optional[int]:
+        if not username:
+            return None
+        try:
+            import pwd
+            return int(pwd.getpwnam(username).pw_uid)
+        except Exception:
+            return None
+
+    def increase_audit(self, username: str, session_id: str) -> bool:
+        """
+        ACTION 1 (AUDIT_INCREASE):
+        Activates heightened kernel execve auditing for the target user UID via auditctl
+        and writes a structured syslog warning for correlation.
+        """
+        if not username:
+            return False
+
+        if not self.is_linux:
+            print(f"[DRY-RUN / NON-LINUX] Elevated auditd tracking for user={username} ({session_id})")
+            return True
+
+        if self.has_logger:
+            subprocess.run(
+                [
+                    "logger", "-p", "authpriv.warning", "-t", "insider-defense",
+                    f"AUDIT_INCREASE active for user={username} session={session_id}",
+                ],
+                check=False,
+                stderr=subprocess.DEVNULL,
+            )
+
+        if username in self.elevated_audit_uids:
+            return True
+
+        uid = self._resolve_uid(username)
+        if uid is None or not self.has_auditctl:
+            return False
+
+        cmd = [
+            "auditctl", "-a", "always,exit",
+            "-F", "arch=b64",
+            "-S", "execve",
+            "-F", f"auid={uid}",
+            "-k", "insider_defense_elevated",
+        ]
+        res = subprocess.run(cmd, capture_output=True, text=True, check=False)
+        if res.returncode == 0 or "Rule exists" in (res.stderr or ""):
+            self.elevated_audit_uids[username] = uid
+            print(f"[!] AUTONOMOUS ACTION: Kernel auditd execve elevated for user={username} (auid={uid})")
+            return True
+        return False
+
+    def clear_audit(self, username: str) -> bool:
+        """Removes temporary elevated auditctl rule for a user when session clears or terminates."""
+        uid = self.elevated_audit_uids.pop(username, None)
+        if uid is None or not self.is_linux or not self.has_auditctl:
+            return True
+        cmd = [
+            "auditctl", "-d", "always,exit",
+            "-F", "arch=b64",
+            "-S", "execve",
+            "-F", f"auid={uid}",
+            "-k", "insider_defense_elevated",
+        ]
+        subprocess.run(cmd, stderr=subprocess.DEVNULL, check=False)
+        return True
+
+    def apply_rate_limit(self, session_id: str) -> bool:
+        """
+        ACTION 2 (RATE_LIMIT):
+        Sends SIGUSR1 to the target C PTY sensor PID to activate a 250ms per-keystroke
+        TTY tarpit without disconnecting the user.
+        """
+        if session_id in self.rate_limited_sessions:
+            return True
+
+        if not self.is_linux:
+            print(f"[DRY-RUN / NON-LINUX] TTY RATE_LIMIT (SIGUSR1) for {session_id}")
+            self.rate_limited_sessions.add(session_id)
+            return True
+
+        pid = self.extract_pid(session_id)
+        sig_usr1 = getattr(signal, "SIGUSR1", None)
+        if pid is None or sig_usr1 is None:
+            return False
+
+        try:
+            os.kill(pid, sig_usr1)
+            self.rate_limited_sessions.add(session_id)
+            print(f"[!] AUTONOMOUS ACTION: TTY RATE_LIMIT (SIGUSR1, 250ms tarpit) applied to PID {pid} ({session_id})")
+            return True
+        except ProcessLookupError:
+            self.rate_limited_sessions.discard(session_id)
+            return False
+        except PermissionError:
+            return False
+
+    def clear_rate_limit(self, session_id: str) -> bool:
+        """
+        Sends SIGUSR2 to the target C PTY sensor PID to remove TTY throttling once
+        the user's typing rhythm returns to normal (ALLOW).
+        """
+        if session_id not in self.rate_limited_sessions:
+            return True
+
+        self.rate_limited_sessions.discard(session_id)
+        if not self.is_linux:
+            print(f"[DRY-RUN / NON-LINUX] Cleared TTY RATE_LIMIT (SIGUSR2) for {session_id}")
+            return True
+
+        pid = self.extract_pid(session_id)
+        sig_usr2 = getattr(signal, "SIGUSR2", None)
+        if pid is None or sig_usr2 is None:
+            return False
+
+        try:
+            os.kill(pid, sig_usr2)
+            print(f"[+] Typing cadence normalized: Cleared TTY RATE_LIMIT (SIGUSR2) for PID {pid} ({session_id})")
+            return True
+        except (ProcessLookupError, PermissionError):
+            return False
 
     def terminate_session(self, session_id: str, username: Optional[str] = None) -> bool:
-
         """
-        Kills active SSH session by session ID or username.
+        ACTION 3 (TERMINATE_SESSION):
+        Surgically kills the compromised SSH sensor PID (PR_SET_PDEATHSIG kills child bash).
+        Guarantees sibling SSH sessions of the same user remain completely untouched.
         Execution latency target: < 20ms.
         """
         print(f"[!] AUTONOMOUS ACTION: Terminating compromised session: {session_id} (user: {username})")
+        self.rate_limited_sessions.discard(session_id)
 
         if not self.is_linux:
-            print(f"[MOCK] Simulated session termination for {session_id}")
+            print(f"[DRY-RUN / NON-LINUX] Session termination for {session_id}")
             return True
 
-        # Extract PID if embedded in session_id (e.g. sess_username_1234)
-        try:
-            parts = session_id.split("_")
-            if len(parts) >= 3 and parts[-1].isdigit():
-                pid = int(parts[-1])
+        pid = self.extract_pid(session_id)
+        if pid is not None:
+            try:
                 os.kill(pid, 9)  # SIGKILL (PR_SET_PDEATHSIG also kills child bash)
                 return True
-        except ProcessLookupError:
-            # Target session PID is already terminated; do NOT fall through and kill sibling sessions!
-            return True
-        except (PermissionError, ValueError):
-            pass
+            except ProcessLookupError:
+                # Target session PID is already terminated; do NOT fall through and kill sibling sessions!
+                return True
+            except (PermissionError, ValueError):
+                pass
 
-        # Try loginctl or pkill
+        # Fallback only if session_id did not carry a valid PID
         try:
             if username:
                 subprocess.run(["pkill", "-9", "-u", username, "-t", "pts"], check=False)

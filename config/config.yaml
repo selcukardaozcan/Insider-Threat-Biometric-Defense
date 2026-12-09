@@ -2,51 +2,60 @@
 # Project: Insider Threat Autonomous Defense System
 
 system:
-  defense_mode: "autonomous"  # Options: "monitor", "autonomous", "simulation"
-  max_cpu_percent: 5.0        # Non-functional requirement: CPU overhead < 5%
-  loop_interval_ms: 100       # Poll/Inference cycle (<= 500ms SLA)
+  defense_mode: "autonomous"      # Options: "monitor", "autonomous", "simulation"
+  unenrolled_policy: "monitor"    # Options: "monitor" (safe during enroll) or "default_model"
+  max_cpu_percent: 5.0            # Non-functional requirement: CPU overhead < 5%
+  loop_interval_ms: 100           # Poll/Inference cycle (<= 500ms SLA)
   log_level: "INFO"
 
 sensor:
   socket_path: "/var/run/insider_sensor.sock"
   raw_buffer_size: 1024
   min_keystrokes_for_inference: 8
-  session_timeout_seconds: 300
+  session_timeout_seconds: 300    # Auto-evict idle session buffers after 5 minutes
 
 feature_extraction:
-  window_size: 30             # Number of inter-keystroke intervals per vector
+  window_size: 30                 # Number of inter-keystroke intervals per vector
+  thinking_pause_ms: 2000         # Flights above this (ms) are treated as natural thinking pauses
+  thinking_pause_cap_ms: 1200     # Capped value (ms) for natural thinking pauses
   features:
-    - "inter_key_time"        # Flight time (ms)
-    - "dwell_time"            # Key press duration (ms)
-    - "typing_velocity"       # Keys per second
-    - "pause_frequency"       # Number of pauses > 300ms
+    - "inter_key_time"            # Flight time (ms)
+    - "estimated_dwell_time"      # Dwell time or SSH flight-derived estimate (ms)
+    - "typing_velocity"           # Keys per second
+    - "pause_frequency"           # Number of pauses > 300ms
 
 model:
-  device: "cuda"              # Will fallback to cpu if cuda unavailable (RTX 2060 / Colab T4)
+  device: "auto"                  # "auto" (Edge NumPy on daemon; CUDA/CPU during training)
   lstm:
     input_dim: 4
     hidden_dim: 64
     num_layers: 2
     dropout: 0.2
     checkpoint_path: "checkpoints/lstm_anomaly_model.pt"
-  anomaly_threshold: 0.75     # Risk score between 0.0 and 1.0
+  anomaly_threshold: 0.75         # Risk threshold that increments anomaly streak
 
 reinforcement_learning:
-  model_type: "PPO"           # Stable-Baselines3 PPO
+  model_type: "PPO"               # Stable-Baselines3 PPO
   checkpoint_path: "checkpoints/sb3_ppo_defense.zip"
   confidence_threshold: 0.85
+  audit_threshold: 0.60           # Action 1: AUDIT_INCREASE
+  rate_limit_threshold: 0.75      # Action 2: RATE_LIMIT (SIGUSR1 TTY tarpit)
+  terminate_threshold: 0.80       # Action 3: TERMINATE_SESSION (Surgical PID SIGKILL)
+  isolate_threshold: 0.88         # Action 4: ISOLATE_IP (iptables DROP)
+  min_streak_for_terminate: 3     # Consecutive anomalies required before SIGKILL
+  min_streak_for_isolate: 4       # Consecutive anomalies required before direct IP block
   action_space:
-    0: "ALLOW"                # No action needed
-    1: "AUDIT_INCREASE"       # Increase auditd log frequency
-    2: "RATE_LIMIT"           # Introduce tty delays / throttle commands
-    3: "TERMINATE_SESSION"    # Kill active SSH tty session
-    4: "ISOLATE_IP"           # Block source IP via iptables/ufw/eBPF
+    0: "ALLOW"                    # Clear throttle / normal operation
+    1: "AUDIT_INCREASE"           # Elevate per-user kernel auditctl execve rules
+    2: "RATE_LIMIT"               # Physical 250ms TTY tarpit via SIGUSR1
+    3: "TERMINATE_SESSION"        # Surgical PID SIGKILL (siblings preserved)
+    4: "ISOLATE_IP"               # Block source IP via iptables INSIDER_DEFENSE (TTL)
 
 firewall:
-  backend: "iptables"         # "iptables" or "ufw"
-  block_duration_minutes: 15  # Auto-unblock TTL (minutes); prevents permanent lockout
+  backend: "iptables"             # "iptables" or "ufw"
+  block_duration_minutes: 15      # Auto-unblock TTL (minutes); prevents permanent lockout
   chain: "INSIDER_DEFENSE"
-  whitelist_ips:              # Admin / Tailscale IPs that can NEVER be blocked
+  whitelist_ips:                  # Admin / Tailscale IPs that can NEVER be blocked
     - "127.0.0.1"
     - "::1"
 

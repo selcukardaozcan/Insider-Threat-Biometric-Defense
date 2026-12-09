@@ -51,9 +51,25 @@ class LightweightPPOPolicy:
 
 
 class DefenseAgent:
-    def __init__(self, checkpoint_path: Optional[str] = None, preloaded_model=None):
+    def __init__(
+        self,
+        checkpoint_path: Optional[str] = None,
+        preloaded_model=None,
+        audit_threshold: float = 0.60,
+        rate_limit_threshold: float = 0.75,
+        terminate_threshold: float = 0.80,
+        isolate_threshold: float = 0.88,
+        min_streak_for_terminate: int = 3,
+        min_streak_for_isolate: int = 4,
+    ):
         self.checkpoint_path = checkpoint_path
         self.model = preloaded_model
+        self.audit_threshold = float(audit_threshold)
+        self.rate_limit_threshold = float(rate_limit_threshold)
+        self.terminate_threshold = float(terminate_threshold)
+        self.isolate_threshold = float(isolate_threshold)
+        self.min_streak_for_terminate = max(1, int(min_streak_for_terminate))
+        self.min_streak_for_isolate = max(self.min_streak_for_terminate + 1, int(min_streak_for_isolate))
 
         if self.model is not None:
             print("[+] Loaded Edge NumPy PPO policy (zero-PyTorch runtime).")
@@ -87,9 +103,31 @@ class DefenseAgent:
         else:
             print(f"[!] Info: RL checkpoint not found at {checkpoint_path}, using heuristic safety policy.")
 
+    def update_thresholds(
+        self,
+        audit_threshold: Optional[float] = None,
+        rate_limit_threshold: Optional[float] = None,
+        terminate_threshold: Optional[float] = None,
+        isolate_threshold: Optional[float] = None,
+        min_streak_for_terminate: Optional[int] = None,
+        min_streak_for_isolate: Optional[int] = None,
+    ):
+        if audit_threshold is not None:
+            self.audit_threshold = float(audit_threshold)
+        if rate_limit_threshold is not None:
+            self.rate_limit_threshold = float(rate_limit_threshold)
+        if terminate_threshold is not None:
+            self.terminate_threshold = float(terminate_threshold)
+        if isolate_threshold is not None:
+            self.isolate_threshold = float(isolate_threshold)
+        if min_streak_for_terminate is not None:
+            self.min_streak_for_terminate = max(1, int(min_streak_for_terminate))
+        if min_streak_for_isolate is not None:
+            self.min_streak_for_isolate = max(self.min_streak_for_terminate + 1, int(min_streak_for_isolate))
+
     def decide_action(self, observation: np.ndarray) -> Tuple[int, str]:
         """
-        observation: [current_risk, ema_risk, consecutive_anomalies, progress]
+        observation: [current_risk, ema_risk, consecutive_anomalies_norm (streak/5.0), context_score]
         Returns: (action_id, action_name)
         """
         risk = float(observation[0])
@@ -102,24 +140,32 @@ class DefenseAgent:
         else:
             action_id = 0
 
+        # Dynamic threshold mapping from config.yaml
+        min_consec_term = min(self.min_streak_for_terminate / 5.0, 1.0)
+        min_consec_iso = min(self.min_streak_for_isolate / 5.0, 1.0)
+        ema_audit = max(0.0, self.audit_threshold - 0.05)
+        ema_rate = max(0.0, self.rate_limit_threshold - 0.05)
+        ema_term = max(0.0, self.terminate_threshold - 0.05)
+        ema_iso = max(0.0, self.isolate_threshold - 0.06)
+
         # High-assurance safety supervisory policy:
         # Progressively escalate defense: ALLOW -> AUDIT_INCREASE -> RATE_LIMIT -> TERMINATE_SESSION -> ISOLATE_IP
         # An isolated thinking pause must NOT terminate session immediately!
-        # Strictly enforce persistent anomaly streak (streak >= 3 -> consec >= 0.6) before termination/isolation.
-        if consec < 0.6:
+        # Strictly enforce persistent anomaly streak before destructive actions.
+        if consec + 1e-6 < min_consec_term:
             # Cap PPO prediction to non-destructive actions (ALLOW / AUDIT_INCREASE / RATE_LIMIT)
             action_id = min(action_id, 2)
-            if risk >= 0.75 or ema_risk >= 0.70:
-                action_id = max(action_id, 2)  # RATE_LIMIT (Escalated warning before termination)
-            elif risk >= 0.60 or ema_risk >= 0.55:
-                action_id = max(action_id, 1)  # AUDIT_INCREASE (Yellow warning & extra auditing)
+            if risk >= self.rate_limit_threshold or ema_risk >= ema_rate:
+                action_id = max(action_id, 2)  # RATE_LIMIT (Physical TTY throttle)
+            elif risk >= self.audit_threshold or ema_risk >= ema_audit:
+                action_id = max(action_id, 1)  # AUDIT_INCREASE (Kernel auditd elevation)
             else:
                 action_id = 0  # ALLOW
-        elif (risk >= 0.88 or ema_risk >= 0.82) and consec >= 0.8:
-            action_id = max(action_id, 4)  # ISOLATE_IP (Requires 4+ consecutive anomalies)
-        elif (risk >= 0.80 or ema_risk >= 0.75) and consec >= 0.6:
-            action_id = max(action_id, 3)  # TERMINATE_SESSION (Requires 3+ consecutive anomalies)
-        elif risk >= 0.60 or ema_risk >= 0.55:
+        elif (risk >= self.isolate_threshold or ema_risk >= ema_iso) and (consec + 1e-6 >= min_consec_iso):
+            action_id = max(action_id, 4)  # ISOLATE_IP (Requires sustained persistent anomalies)
+        elif (risk >= self.terminate_threshold or ema_risk >= ema_term) and (consec + 1e-6 >= min_consec_term):
+            action_id = max(action_id, 3)  # TERMINATE_SESSION (Surgical PID SIGKILL)
+        elif risk >= self.audit_threshold or ema_risk >= ema_audit:
             action_id = max(min(action_id, 2), 1)
         else:
             action_id = 0  # ALLOW

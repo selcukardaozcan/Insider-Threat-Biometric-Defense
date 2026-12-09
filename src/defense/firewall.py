@@ -61,10 +61,45 @@ class FirewallManager:
         self._timers[ip_address] = timer
         timer.start()
 
+    def update_policy(
+        self,
+        whitelist_ips: Optional[Iterable[str]] = None,
+        block_duration_minutes: Optional[float] = None,
+    ):
+        """Hot-reloads admin whitelist and auto-unblock TTL from config.yaml."""
+        with self._lock:
+            if whitelist_ips is not None:
+                updated: Set[str] = {"127.0.0.1", "localhost", "::1"}
+                for ip in whitelist_ips:
+                    if ip:
+                        updated.add(str(ip).strip())
+                self.whitelist_ips = updated
+            if block_duration_minutes is not None:
+                self.block_duration_minutes = float(block_duration_minutes)
+
+    def _is_blocked_in_kernel(self, ip_address: str) -> bool:
+        """
+        Queries real Linux iptables chain (`-C`) so external CLI unblocks
+        (`sudo insider-defense unblock <ip>`) never leave stale state in RAM.
+        """
+        if not self.is_linux or self.backend != "iptables":
+            return ip_address in self.blocked_ips
+        res = subprocess.run(
+            ["iptables", "-C", self.chain, "-s", ip_address, "-j", "DROP"],
+            stderr=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            check=False,
+        )
+        in_kernel = res.returncode == 0
+        if not in_kernel:
+            self.blocked_ips.discard(ip_address)
+        return in_kernel
+
     def block_ip(self, ip_address: str) -> bool:
         """
         Instantly drops all inbound traffic from suspected attacker IP.
         Refuses to block loopback or whitelisted admin IPs.
+        Verifies live kernel iptables state to stay synced with CLI/Web unblocks.
         Schedules automatic TTL unblocking if block_duration_minutes > 0.
         """
         ip_address = (ip_address or "").strip()
@@ -73,13 +108,13 @@ class FirewallManager:
             return False
 
         with self._lock:
-            if ip_address in self.blocked_ips:
+            if self._is_blocked_in_kernel(ip_address):
                 return True
 
             print(f"[!] AUTONOMOUS ACTION: Isolating attacker IP {ip_address} via {self.backend} (TTL={self.block_duration_minutes:.0f}m)...")
 
             if not self.is_linux:
-                print(f"[MOCK] Simulated firewall block for IP: {ip_address}")
+                print(f"[DRY-RUN / NON-LINUX] Firewall block for IP: {ip_address}")
                 self.blocked_ips.add(ip_address)
                 self._schedule_unblock(ip_address)
                 return True

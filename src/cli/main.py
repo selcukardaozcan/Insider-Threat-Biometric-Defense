@@ -4,9 +4,11 @@ Global Unified CLI for Autonomous Insider Threat Biometric Defense (`insider-def
 Subcommands:
   serve       Start/install 7/24 systemd daemon (CPUQuota=5%) or run in --foreground
   status      Show service health, RAM/CPU quota, enrolled user profiles, blocked IPs & recent alerts
+  mode        Switch live defense_mode (autonomous | monitor) via config.yaml hot-reload
   enroll      Record a 1-minute personal behavioral biometric profile for any Linux user
+  retrain-all Retrain all enrolled users in data/enrollment_*.json against each other (real cross-human)
   unblock     Unblock a specific IP or flush all IPs from INSIDER_DEFENSE chain
-  whitelist   Add an admin/Tailscale IP to firewall.whitelist_ips (prevents VPS self-lockout)
+  whitelist   Add an admin/Tailscale IP to firewall.whitelist_ips (hot-reloaded, prevents VPS lockout)
   add-tester  Safely create a restricted non-sudo Linux SSH test user (for multi-user VPS trials)
   logs        View or follow live defense daemon logs
   siem        Install lightweight Wazuh Manager 4.x SIEM + 100200-100203 rules + auditd
@@ -86,12 +88,17 @@ def cmd_status(args):
         profiles = sorted(f[:-4] for f in os.listdir(PROFILES_DIR) if f.endswith(".npz"))
     print(f"  Kayıtlı Profiller ({len(profiles)}): {', '.join(profiles) if profiles else '(yalnızca varsayılan edge_models.npz)'}")
 
-    # 4. Whitelist & Blocked IPs
+    # 4. Defense Mode, Whitelist & Blocked IPs
     wl = []
+    defense_mode = "autonomous"
+    unenrolled_policy = "monitor"
     if os.path.exists(CONFIG_PATH):
         with open(CONFIG_PATH, "r", encoding="utf-8") as f:
             cfg = yaml.safe_load(f) or {}
         wl = cfg.get("firewall", {}).get("whitelist_ips", [])
+        defense_mode = cfg.get("system", {}).get("defense_mode", "autonomous")
+        unenrolled_policy = cfg.get("system", {}).get("unenrolled_policy", "monitor")
+    print(f"  Savunma Modu    : {defense_mode.upper()} | Kayıtsız Kullanıcı: {unenrolled_policy}")
     print(f"  Beyaz Liste IP  : {', '.join(str(x) for x in wl) if wl else '127.0.0.1'}")
 
     ipt = _capture(["iptables", "-L", "INSIDER_DEFENSE", "-n"])
@@ -143,6 +150,47 @@ def cmd_unblock(args):
         print(f"[+] {args.ip} adresi INSIDER_DEFENSE zincirinden çıkarıldı.")
 
 
+def cmd_mode(args):
+    _require_root("mode")
+    cfg = {}
+    if os.path.exists(CONFIG_PATH):
+        with open(CONFIG_PATH, "r", encoding="utf-8") as f:
+            cfg = yaml.safe_load(f) or {}
+    sys_cfg = cfg.setdefault("system", {})
+    sys_cfg["defense_mode"] = args.mode
+    if args.unenrolled:
+        sys_cfg["unenrolled_policy"] = args.unenrolled
+    with open(CONFIG_PATH, "w", encoding="utf-8") as f:
+        yaml.safe_dump(cfg, f, sort_keys=False, allow_unicode=True)
+    print(f"[+] Savunma modu güncellendi: defense_mode={sys_cfg['defense_mode']}, unenrolled_policy={sys_cfg.get('unenrolled_policy', 'monitor')}")
+    print("[*] Çalışan daemon 2 saniye içinde kesintisiz sıcak-yükleme (hot-reload) yapacaktır.")
+
+
+def cmd_retrain_all(args):
+    data_dir = os.path.join(BASE_DIR, "data")
+    script = os.path.join(BASE_DIR, "scripts", "enroll_user.py")
+    if not os.path.isdir(data_dir):
+        print("[-] data/ dizini bulunamadı. Önce 'insider-defense enroll --user <isim>' çalıştırın.")
+        sys.exit(1)
+    files = sorted(
+        f for f in os.listdir(data_dir)
+        if f.startswith("enrollment_") and f.endswith(".json")
+    )
+    if not files:
+        print("[-] Kayıtlı enrollment_*.json profili bulunamadı.")
+        sys.exit(1)
+    print(f"[*] {len(files)} gerçek kullanıcı profili karşılıklı (cross-human) yeniden eğitiliyor...")
+    for fname in files:
+        uname = fname[len("enrollment_"):-len(".json")]
+        fpath = os.path.join(data_dir, fname)
+        print(f"\n--- Profil eğitiliyor: {uname} ({fpath}) ---")
+        res = _run([sys.executable, script, "--user", uname, "--from-file", fpath, "--epochs", str(args.epochs)])
+        if res.returncode != 0:
+            print(f"[-] {uname} eğitimi hata ile sonlandı (kod={res.returncode}).")
+            sys.exit(res.returncode)
+    print("\n[+] Tüm çok kullanıcılı profiller güncellendi ve daemon tarafından otomatik sıcak-yüklenecek.")
+
+
 def cmd_whitelist(args):
     _require_root("whitelist")
     ip = args.ip.strip()
@@ -157,8 +205,7 @@ def cmd_whitelist(args):
         with open(CONFIG_PATH, "w", encoding="utf-8") as f:
             yaml.safe_dump(cfg, f, sort_keys=False, allow_unicode=True)
         print(f"[+] Yönetici IP beyaz listeye eklendi: {ip}")
-        print("[*] Değişikliğin aktif olması için servis yenileniyor...")
-        _run(["systemctl", "restart", "insider-defense.service"])
+        print("[*] Çalışan daemon 2 saniye içinde kesintisiz sıcak-yükleme (hot-reload) yapacaktır.")
     else:
         print(f"[*] {ip} zaten beyaz listede.")
 
@@ -233,12 +280,21 @@ def main():
     p_status = sub.add_parser("status", help="Show live daemon, profile, firewall & alert status")
     p_status.set_defaults(func=cmd_status)
 
+    p_mode = sub.add_parser("mode", help="Switch live defense_mode (autonomous | monitor) without restart")
+    p_mode.add_argument("mode", choices=["autonomous", "monitor", "simulation"], help="Defense enforcement mode")
+    p_mode.add_argument("--unenrolled", choices=["monitor", "default_model"], default="", help="Policy for unenrolled users")
+    p_mode.set_defaults(func=cmd_mode)
+
     p_enroll = sub.add_parser("enroll", help="Enroll personal biometric profile for a user")
     p_enroll.add_argument("--user", default=os.environ.get("USER", "ardaozcan"))
     p_enroll.add_argument("--epochs", type=int, default=20)
     p_enroll.add_argument("--set-default", action="store_true")
     p_enroll.add_argument("--from-file", default="")
     p_enroll.set_defaults(func=cmd_enroll)
+
+    p_retrain = sub.add_parser("retrain-all", help="Retrain all enrolled users with real cross-human impostors")
+    p_retrain.add_argument("--epochs", type=int, default=20)
+    p_retrain.set_defaults(func=cmd_retrain_all)
 
     p_unblock = sub.add_parser("unblock", help="Remove IP block from INSIDER_DEFENSE iptables chain")
     p_unblock.add_argument("ip", nargs="?", default="", help="IP address to unblock")

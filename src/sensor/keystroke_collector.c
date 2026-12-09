@@ -14,8 +14,10 @@
  *         terminates the wrapped bash shell and closes the compromised SSH session.
  *       - Masks key_code to 0 whenever slave PTY ECHO is disabled (e.g., sudo password
  *         prompts) to protect credential privacy.
- *       - Collapses multi-byte ANSI escape sequences (arrow keys) into a single
- *         keystroke event to prevent false-positive burst detections.
+ *       - Supports live autonomous RATE_LIMIT feedback via signals:
+ *         SIGUSR1 enables a 250ms per-keystroke TTY tarpit delay;
+ *         SIGUSR2 clears the delay immediately when rhythm returns to normal.
+ *       - Reports privilege context (`is_root`) for real RL state evaluation.
  *
  *   --debug (Interactive Diagnostic Mode):
  *       Prints per-keystroke flight times directly to stdout without spawning a shell.
@@ -48,7 +50,10 @@ static struct termios orig_termios;
 static int termios_modified = 0;
 static volatile sig_atomic_t g_winch_pending = 0;
 static volatile sig_atomic_t g_terminate_req = 0;
+static volatile sig_atomic_t g_throttle_ms = 0;
 static pid_t g_child_pid = -1;
+
+#define RATE_LIMIT_DELAY_MS 250
 
 static long long get_current_time_ms(void) {
     struct timespec ts;
@@ -76,6 +81,26 @@ static void handle_term(int sig) {
     }
 }
 
+static void handle_rate_limit_on(int sig) {
+    (void)sig;
+    g_throttle_ms = RATE_LIMIT_DELAY_MS;
+}
+
+static void handle_rate_limit_off(int sig) {
+    (void)sig;
+    g_throttle_ms = 0;
+}
+
+static void sleep_ms_interruptible(int ms) {
+    if (ms <= 0) {
+        return;
+    }
+    struct timespec req;
+    req.tv_sec = ms / 1000;
+    req.tv_nsec = (long)(ms % 1000) * 1000000L;
+    (void)nanosleep(&req, NULL);
+}
+
 static int open_telemetry_socket(struct sockaddr_un *addr, const char *sock_path) {
     int sock = socket(AF_UNIX, SOCK_DGRAM, 0);
     if (sock < 0) {
@@ -94,7 +119,7 @@ static int open_telemetry_socket(struct sockaddr_un *addr, const char *sock_path
 static void send_telemetry(int sock, const struct sockaddr_un *addr,
                            const char *user, const char *session_id,
                            const char *src_ip, long long timestamp_ms,
-                           long long flight_time_ms, int key_code) {
+                           long long flight_time_ms, int key_code, int is_root) {
     if (sock < 0) {
         return;
     }
@@ -102,8 +127,8 @@ static void send_telemetry(int sock, const struct sockaddr_un *addr,
     int len = snprintf(
         payload, sizeof(payload),
         "{\"user\":\"%s\",\"session_id\":\"%s\",\"src_ip\":\"%s\","
-        "\"timestamp_ms\":%lld,\"flight_time_ms\":%lld,\"key_code\":%d}\n",
-        user, session_id, src_ip, timestamp_ms, flight_time_ms, key_code
+        "\"timestamp_ms\":%lld,\"flight_time_ms\":%lld,\"key_code\":%d,\"is_root\":%d}\n",
+        user, session_id, src_ip, timestamp_ms, flight_time_ms, key_code, is_root
     );
     if (len > 0 && len < (int)sizeof(payload)) {
         (void)sendto(sock, payload, (size_t)len, MSG_DONTWAIT,
@@ -175,6 +200,18 @@ static int run_transparent_pty(const char *user, const char *session_id, const c
     sigaction(SIGTERM, &sa_term, NULL);
     sigaction(SIGHUP, &sa_term, NULL);
 
+    struct sigaction sa_usr1;
+    memset(&sa_usr1, 0, sizeof(sa_usr1));
+    sa_usr1.sa_handler = handle_rate_limit_on;
+    sigaction(SIGUSR1, &sa_usr1, NULL);
+
+    struct sigaction sa_usr2;
+    memset(&sa_usr2, 0, sizeof(sa_usr2));
+    sa_usr2.sa_handler = handle_rate_limit_off;
+    sigaction(SIGUSR2, &sa_usr2, NULL);
+
+    int is_root = (geteuid() == 0) ? 1 : 0;
+
     struct sockaddr_un sock_addr;
     int sock = open_telemetry_socket(&sock_addr, SOCKET_PATH);
 
@@ -201,12 +238,21 @@ static int run_transparent_pty(const char *user, const char *session_id, const c
             break;
         }
 
-        /* 1. User SSH input -> Forward immediately to bash + emit telemetry */
+        /* 1. User SSH input -> Timestamp immediately, apply active RATE_LIMIT tarpit, forward to bash */
         if (FD_ISSET(STDIN_FILENO, &rfds)) {
             ssize_t n = read(STDIN_FILENO, buf, sizeof(buf));
             if (n <= 0) {
                 break;
             }
+
+            long long read_ts_ms = get_current_time_ms();
+
+            /* Physical RATE_LIMIT enforcement (SIGUSR1 activates 250ms TTY tarpit) */
+            int delay_ms = (int)g_throttle_ms;
+            if (delay_ms > 0) {
+                sleep_ms_interruptible(delay_ms);
+            }
+
             if (write_all(master_fd, buf, n) < 0) {
                 break;
             }
@@ -220,17 +266,16 @@ static int run_transparent_pty(const char *user, const char *session_id, const c
 
             /* Collapse ANSI escape sequences (Arrow keys, Home/End/PgUp) into 1 keystroke */
             if (n > 1 && buf[0] == 0x1b) {
-                long long now_ms = get_current_time_ms();
-                long long flight = (last_press_ms == 0) ? 0 : (now_ms - last_press_ms);
-                last_press_ms = now_ms;
-                send_telemetry(sock, &sock_addr, user, session_id, src_ip, now_ms, flight, 0);
+                long long flight = (last_press_ms == 0) ? 0 : (read_ts_ms - last_press_ms);
+                last_press_ms = read_ts_ms;
+                send_telemetry(sock, &sock_addr, user, session_id, src_ip, read_ts_ms, flight, 0, is_root);
             } else {
                 for (ssize_t i = 0; i < n; i++) {
-                    long long now_ms = get_current_time_ms();
+                    long long now_ms = read_ts_ms;
                     long long flight = (last_press_ms == 0) ? 0 : (now_ms - last_press_ms);
                     last_press_ms = now_ms;
                     int key_code = echo_enabled ? (int)buf[i] : 0;
-                    send_telemetry(sock, &sock_addr, user, session_id, src_ip, now_ms, flight, key_code);
+                    send_telemetry(sock, &sock_addr, user, session_id, src_ip, now_ms, flight, key_code, is_root);
                 }
             }
         }
@@ -281,6 +326,7 @@ static int run_debug_mode(const char *user, const char *session_id, const char *
     long long last_press_ms = 0;
     int ch;
 
+    int is_root = (geteuid() == 0) ? 1 : 0;
     while ((ch = getchar()) != EOF) {
         long long now_ms = get_current_time_ms();
         long long flight = (last_press_ms == 0) ? 0 : (now_ms - last_press_ms);
@@ -292,7 +338,7 @@ static int run_debug_mode(const char *user, const char *session_id, const char *
             printf("[Sensor] '%c' (flight: %lld ms) -> telemetry sent\n", (ch >= 32 && ch <= 126) ? ch : '?', flight);
         }
         fflush(stdout);
-        send_telemetry(sock, &sock_addr, user, session_id, src_ip, now_ms, flight, ch);
+        send_telemetry(sock, &sock_addr, user, session_id, src_ip, now_ms, flight, ch, is_root);
     }
 
     if (sock >= 0) close(sock);

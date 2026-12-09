@@ -6,20 +6,30 @@ for the LSTM anomaly detection model.
 
 from collections import deque
 from typing import Dict, List, Optional
+import time
 import numpy as np
 
 
 class SessionBuffer:
-    def __init__(self, window_size: int = 30):
+    def __init__(
+        self,
+        window_size: int = 30,
+        thinking_pause_ms: float = 2000.0,
+        thinking_pause_cap_ms: float = 1200.0,
+    ):
         self.window_size = window_size
+        self.thinking_pause_ms = float(thinking_pause_ms)
+        self.thinking_pause_cap_ms = float(thinking_pause_cap_ms)
         self.flight_times = deque(maxlen=window_size)
         self.dwell_times = deque(maxlen=window_size)
         self.timestamps = deque(maxlen=window_size)
+        self.last_activity_ts = time.monotonic()
 
     def append(self, flight_time_ms: float, dwell_time_ms: float = 80.0, timestamp_ms: float = 0.0):
         self.flight_times.append(flight_time_ms)
         self.dwell_times.append(dwell_time_ms)
         self.timestamps.append(timestamp_ms)
+        self.last_activity_ts = time.monotonic()
 
     def is_ready(self, min_keys: int = 8) -> bool:
         return len(self.flight_times) >= min_keys
@@ -36,12 +46,17 @@ class SessionBuffer:
             return None
 
         flight_arr = np.array(self.flight_times, dtype=np.float32)
-        # Cap single thinking pauses:
-        # If flight_time > 2000ms (2 seconds), it's a natural thinking/reading pause,
-        # not necessarily an anomalous typing jitter. Cap it at 1200ms for feature normalization.
-        clean_flight_arr = np.where(flight_arr > 2000.0, 1200.0, flight_arr)
+        # Cap single thinking pauses (configurable via config.yaml):
+        # Natural human reading/thinking pauses (> thinking_pause_ms) are capped to
+        # thinking_pause_cap_ms so they do not trigger false-positive anomaly spikes.
+        clean_flight_arr = np.where(
+            flight_arr > self.thinking_pause_ms,
+            self.thinking_pause_cap_ms,
+            flight_arr,
+        )
 
-        # Dynamic dwell estimation if default: hesitant/irregular flight correlates with longer dwell
+        # SSH key-press streams do not transmit key-release events; when raw dwell_ms is
+        # absent (default 75.0ms), derive estimated_dwell from inter-keystroke dynamics.
         dwell_arr = np.array([
             min(250.0, 75.0 + (f / 30.0)) if d == 75.0 and f > 500.0 else
             (max(35.0, 40.0 + f) if d == 75.0 and f < 50.0 else d)
@@ -75,15 +90,43 @@ class SessionBuffer:
 
 
 class FeatureExtractor:
-    def __init__(self, window_size: int = 30, min_keys: int = 8):
+    def __init__(
+        self,
+        window_size: int = 30,
+        min_keys: int = 8,
+        thinking_pause_ms: float = 2000.0,
+        thinking_pause_cap_ms: float = 1200.0,
+    ):
         self.window_size = window_size
         self.min_keys = min_keys
+        self.thinking_pause_ms = float(thinking_pause_ms)
+        self.thinking_pause_cap_ms = float(thinking_pause_cap_ms)
         self.sessions: Dict[str, SessionBuffer] = {}
+
+    def update_params(
+        self,
+        min_keys: Optional[int] = None,
+        thinking_pause_ms: Optional[float] = None,
+        thinking_pause_cap_ms: Optional[float] = None,
+    ):
+        if min_keys is not None:
+            self.min_keys = int(min_keys)
+        if thinking_pause_ms is not None:
+            self.thinking_pause_ms = float(thinking_pause_ms)
+        if thinking_pause_cap_ms is not None:
+            self.thinking_pause_cap_ms = float(thinking_pause_cap_ms)
+        for buf in self.sessions.values():
+            buf.thinking_pause_ms = self.thinking_pause_ms
+            buf.thinking_pause_cap_ms = self.thinking_pause_cap_ms
 
     def process_event(self, event: dict) -> Optional[np.ndarray]:
         session_id = event.get("session_id", "default")
         if session_id not in self.sessions:
-            self.sessions[session_id] = SessionBuffer(window_size=self.window_size)
+            self.sessions[session_id] = SessionBuffer(
+                window_size=self.window_size,
+                thinking_pause_ms=self.thinking_pause_ms,
+                thinking_pause_cap_ms=self.thinking_pause_cap_ms,
+            )
 
         buffer = self.sessions[session_id]
         flight_time = float(event.get("flight_time_ms", 120.0))
@@ -96,3 +139,16 @@ class FeatureExtractor:
     def clear_session(self, session_id: str):
         if session_id in self.sessions:
             del self.sessions[session_id]
+
+    def evict_expired(self, timeout_seconds: float, now: Optional[float] = None) -> List[str]:
+        """Removes idle session buffers older than timeout_seconds to prevent memory growth."""
+        if timeout_seconds <= 0:
+            return []
+        current = time.monotonic() if now is None else now
+        expired = [
+            sid for sid, buf in self.sessions.items()
+            if (current - buf.last_activity_ts) > timeout_seconds
+        ]
+        for sid in expired:
+            del self.sessions[sid]
+        return expired
