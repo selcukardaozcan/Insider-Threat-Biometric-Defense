@@ -18,6 +18,11 @@ requests>=2.31.0
 rich>=13.7.0
 typer>=0.9.0
 
+# Web SOC Console (Zero-Node FastAPI + SSE)
+fastapi>=0.110.0
+uvicorn>=0.29.0
+httpx>=0.27.0
+
 # Evaluation & Metrics
 matplotlib>=3.7.0
 seaborn>=0.12.0

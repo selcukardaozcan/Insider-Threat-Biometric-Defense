@@ -61,7 +61,7 @@ if [ ! -d "$INSTALL_DIR/venv" ]; then
     python3 -m venv "$INSTALL_DIR/venv"
 fi
 "$INSTALL_DIR/venv/bin/pip" install --quiet --upgrade pip
-"$INSTALL_DIR/venv/bin/pip" install --quiet numpy pyyaml
+"$INSTALL_DIR/venv/bin/pip" install --quiet numpy pyyaml fastapi uvicorn httpx
 
 if [ "$WITH_TRAINING" -eq 1 ]; then
     echo "    [*] Eğitim/kayıt paketleri kuruluyor (torch CPU, scikit-learn, pytest)..."
@@ -108,6 +108,7 @@ echo ""
 echo "==================================================================="
 echo "  [+] KURULUM TAMAMLANDI! Artık her yerden kullanabilirsiniz:"
 echo "      sudo insider-defense status"
+echo "      sudo insider-defense ui                  (Canlı SOC Web Paneli :8443)"
 echo "      sudo insider-defense whitelist <SIZIN_IP_ADRESINIZ>"
 echo "      sudo insider-defense add-tester ali"
 echo "      insider-defense enroll --user ardaozcan"

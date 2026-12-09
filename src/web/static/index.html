@@ -1,0 +1,380 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SENTINEL-AI — Otonom Biyometrik İç Tehdit Savunma SOC Konsolu</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <!-- ================= SCREEN 1: RBAC ANALYST LOGIN ================= -->
+  <section id="login-view" class="login-shell">
+    <div class="login-card">
+      <div class="brand-pill"><span class="pulse-dot"></span> SENTINEL-AI SOC PORTAL v3.0</div>
+      <h1>Güvenli Analist Girişi</h1>
+      <p class="sub">Sunucu Güvenliğinde İç Tehditlerin Biyometrik Analiz ile Tespiti ve Otonom Müdahale Konsolu</p>
+
+      <div class="role-tabs">
+        <button type="button" class="role-tab active" data-preset="admin">⚡ Güvenlik Mühendisi</button>
+        <button type="button" class="role-tab" data-preset="analyst">🛡️ SOC Analisti</button>
+      </div>
+
+      <div id="login-error" class="error-msg hidden"></div>
+
+      <form id="login-form">
+        <div class="field">
+          <label for="login-user">Kullanıcı Adı</label>
+          <input id="login-user" type="text" value="admin" autocomplete="username" required>
+        </div>
+        <div class="field">
+          <label for="login-pass">Parola</label>
+          <input id="login-pass" type="password" placeholder="••••••••" autocomplete="current-password" required>
+        </div>
+        <button type="submit" class="btn btn-primary btn-full">Güvenli Oturumu Başlat</button>
+      </form>
+
+      <div class="login-hint">
+        <strong>RBAC Rol Ayrımı:</strong> <code>admin</code> (Güvenlik Mühendisi — tam yetki: IP unblock, whitelist, canlı politika hot-reload) •
+        <code>analyst</code> (SOC Analisti — salt-okunur canlı izleme &amp; Wazuh SIEM).<br>
+        Parola değiştirme: <code>sudo insider-defense ui --set-password admin</code>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= AUTHENTICATED SOC CONSOLE (SCREENS 2 - 6) ================= -->
+  <div id="app-view" class="app-shell hidden">
+    <header class="topbar">
+      <div class="topbar-left">
+        <div class="logo-badge">SENTINEL-AI</div>
+        <div class="topbar-title">
+          <h2>SOC Komuta Merkezi &amp; Otonom Biyometrik Savunma</h2>
+          <span id="health-subtitle">Canlı Ubuntu Daemon • Zero-PyTorch Edge NumPy</span>
+        </div>
+      </div>
+      <div class="topbar-right">
+        <div id="daemon-pill" class="status-pill"><span class="pulse-dot"></span> Bağlanıyor...</div>
+        <div id="sla-pill" style="color:#38BDF8; font-weight:700;">SLA: -- ms</div>
+        <span id="user-badge" class="badge badge-role">-</span>
+        <button id="btn-refresh" class="btn btn-ghost btn-sm">Yenile</button>
+        <button id="btn-logout" class="btn btn-danger btn-sm">Çıkış</button>
+      </div>
+    </header>
+
+    <nav class="nav-bar">
+      <button class="nav-btn active" data-tab="dashboard">📊 1. SOC Komuta Merkezi</button>
+      <button class="nav-btn" data-tab="biometrics">📈 2. Canlı Biyometri &amp; Dalga</button>
+      <button class="nav-btn" data-tab="firewall">🛡️ 3. Savunma &amp; IP Karantina</button>
+      <button class="nav-btn" data-tab="siem">🔍 4. Wazuh SIEM &amp; MITRE</button>
+      <button class="nav-btn" data-tab="policy">⚙️ 5. Yapay Zeka Politikası &amp; Profiller</button>
+    </nav>
+
+    <main class="content">
+      <!-- ===== SCREEN 2: EXECUTIVE SOC DASHBOARD ===== -->
+      <section id="tab-dashboard" class="tab-panel">
+        <div class="kpi-grid">
+          <div class="kpi-card ok">
+            <div class="kpi-label">İzlenen SSH Oturumları</div>
+            <div class="kpi-val"><span id="kpi-sessions">0</span> <span class="kpi-sub" id="kpi-profiles">0 profil</span></div>
+          </div>
+          <div class="kpi-card danger">
+            <div class="kpi-label">Otonom Müdahale (SIGKILL / IP Blok)</div>
+            <div class="kpi-val"><span id="kpi-kills">0</span> <span class="kpi-sub danger" id="kpi-warns">0 uyarı</span></div>
+          </div>
+          <div class="kpi-card warn">
+            <div class="kpi-label">Güvenlik Duvarı Karantinası (IP)</div>
+            <div class="kpi-val"><span id="kpi-blocked">0</span> <span class="kpi-sub warn">iptables INSIDER_DEFENSE</span></div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Wazuh SIEM Olayları &amp; SLA</div>
+            <div class="kpi-val"><span id="kpi-events">0</span> <span class="kpi-sub" id="kpi-sla">%100 &lt;500ms</span></div>
+          </div>
+        </div>
+
+        <div class="grid-2-1">
+          <div class="panel">
+            <div class="panel-head">
+              <div class="panel-title">🖥️ Gerçek Zamanlı Çok Kullanıcılı SSH Oturumları (İncelemek için tıklayın)</div>
+              <span class="panel-meta" id="sse-indicator">SSE Canlı Akış: Bağlanıyor...</span>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Oturum ID</th>
+                    <th>Kullanıcı / Profil</th>
+                    <th>Kaynak IP</th>
+                    <th>Risk / EMA</th>
+                    <th>Seri</th>
+                    <th>Karar</th>
+                    <th>SLA</th>
+                  </tr>
+                </thead>
+                <tbody id="sessions-tbody"></tbody>
+              </table>
+            </div>
+            <div class="chart-canvas-wrap">
+              <div style="font-size:11.5px; color:#94A3B8; font-weight:700; margin-bottom:6px;">Saatlik Anomali ve Otonom Müdahale Dağılımı</div>
+              <svg id="hourly-chart" viewBox="0 0 680 120" width="100%" height="120"></svg>
+            </div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-head">
+              <div class="panel-title">⚡ Canlı Otonom Olay Akışı</div>
+              <span class="panel-meta" id="health-ram-meta">RAM: -- MB</span>
+            </div>
+            <div id="live-feed" class="feed-list"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===== SCREEN 3: LIVE BIOMETRIC KEYSTROKE MONITOR ===== -->
+      <section id="tab-biometrics" class="tab-panel hidden">
+        <div class="panel" style="margin-bottom:16px;">
+          <div class="panel-head">
+            <div class="panel-title">📈 Canlı SSH Oturumu ve Biyometrik Tuş Dinamiği Analizi</div>
+            <div style="display:flex; gap:10px; align-items:center;">
+              <label for="session-select" style="font-size:12px; color:#94A3B8;">Oturum Seç:</label>
+              <select id="session-select" style="background:#0F172A; color:#F8FAFC; border:1px solid #334155; border-radius:7px; padding:6px 10px; font-size:12.5px;"></select>
+            </div>
+          </div>
+
+          <div class="risk-hero">
+            <div>
+              <div style="font-size:11px; color:#94A3B8; text-transform:uppercase; font-weight:700;">Son Edge LSTM Anomali Riski</div>
+              <div id="bio-risk-val" class="risk-big" style="color:#10B981;">0.000</div>
+            </div>
+            <div>
+              <div style="font-size:11.5px; color:#94A3B8;">Kullanıcı &amp; Aktif Profil</div>
+              <div id="bio-user-meta" style="font-size:14px; font-weight:700;">-</div>
+            </div>
+            <div>
+              <div style="font-size:11.5px; color:#94A3B8;">EMA Risk / Anomali Serisi</div>
+              <div id="bio-ema-meta" style="font-size:14px; font-weight:700;">-</div>
+            </div>
+            <div>
+              <div style="font-size:11.5px; color:#94A3B8;">Son PPO Kararı &amp; Gecikme</div>
+              <div id="bio-action-meta">-</div>
+            </div>
+          </div>
+
+          <div class="chart-canvas-wrap">
+            <div style="display:flex; justify-content:space-between; font-size:11.5px; color:#94A3B8; margin-bottom:8px;">
+              <strong>Gerçek Zamanlı LSTM Risk Eğrisi (Kırmızı), EMA (Mavi) ve Uçuş Süresi Çubukları (Turuncu)</strong>
+              <span>Eşik Çizgisi: 0.75 • Düşünme Molası Tavanı: 2000ms → 1200ms</span>
+            </div>
+            <svg id="bio-wave-svg" viewBox="0 0 920 220" width="100%" height="220"></svg>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head">
+            <div class="panel-title">⌨️ Oturum Ham Telemetri &amp; Karar Günlüğü</div>
+            <span class="panel-meta" id="bio-trace-count">0 kayıt</span>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Zaman</th>
+                  <th>Uçuş Süresi (ms)</th>
+                  <th>Anlık Risk</th>
+                  <th>EMA Risk</th>
+                  <th>Seri</th>
+                  <th>Bağlam</th>
+                  <th>Karar</th>
+                  <th>Gecikme</th>
+                </tr>
+              </thead>
+              <tbody id="bio-trace-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===== SCREEN 4: DEFENSE LADDER & FIREWALL QUARANTINE ===== -->
+      <section id="tab-firewall" class="tab-panel hidden">
+        <div class="ladder">
+          <div class="stage s0"><h4>0: ALLOW</h4><p>Normal akış, SIGUSR2 ile throttle temizlenir.</p><div class="cnt" id="cnt-ALLOW">0</div></div>
+          <div class="stage s1"><h4>1: AUDIT_INCREASE</h4><p>Gerçek <code>auditctl</code> execve kuralı + syslog.</p><div class="cnt" id="cnt-AUDIT_INCREASE">0</div></div>
+          <div class="stage s2"><h4>2: RATE_LIMIT</h4><p>Gerçek <code>SIGUSR1</code> 250ms TTY tarpit.</p><div class="cnt" id="cnt-RATE_LIMIT">0</div></div>
+          <div class="stage s3"><h4>3: TERMINATE_SESSION</h4><p>Cerrahi PID <code>SIGKILL</code> (kardeş korunur).</p><div class="cnt" id="cnt-TERMINATE_SESSION">0</div></div>
+          <div class="stage s4"><h4>4: ISOLATE_IP</h4><p><code>iptables DROP</code> + otomatik TTL açma.</p><div class="cnt" id="cnt-ISOLATE_IP">0</div></div>
+        </div>
+
+        <div class="grid-1-1">
+          <div class="panel">
+            <div class="panel-head">
+              <div class="panel-title">🧱 Aktif iptables Karantina Listesi (INSIDER_DEFENSE)</div>
+              <button id="btn-unblock-all" class="btn btn-danger btn-sm engineer-only">Tüm Engelleri Kaldır</button>
+            </div>
+            <form id="form-block-ip" class="inline-form">
+              <input id="input-block-ip" type="text" placeholder="Manuel bloklanacak IP (ör. 203.0.113.50)">
+              <button type="submit" class="btn btn-danger btn-sm engineer-only">IP Blokla</button>
+            </form>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>Bloklu IP</th><th>Zincir</th><th>İşlem</th></tr></thead>
+                <tbody id="blocked-ips-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-head">
+              <div class="panel-title">🛡️ Yönetici Beyaz Listesi (whitelist_ips — Asla Bloklanmaz)</div>
+              <span class="panel-meta">Hot-Reload (2 sn)</span>
+            </div>
+            <form id="form-wl-ip" class="inline-form">
+              <input id="input-wl-ip" type="text" placeholder="Yönetici / Tailscale IP (ör. 100.64.0.5)">
+              <button type="submit" class="btn btn-success btn-sm engineer-only">Beyaz Listeye Ekle</button>
+            </form>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>Korunan IP</th><th>Durum</th><th>İşlem</th></tr></thead>
+                <tbody id="whitelist-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===== SCREEN 5: WAZUH SIEM & MITRE INSPECTOR ===== -->
+      <section id="tab-siem" class="tab-panel hidden">
+        <div class="grid-2-1">
+          <div class="panel">
+            <div class="panel-head">
+              <div class="panel-title">🔍 Wazuh SIEM 4.14.11 Olay ve Kural İnceleyici (100200–100203)</div>
+              <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                <select id="siem-action-filter" style="background:#0F172A; color:#F8FAFC; border:1px solid #334155; border-radius:7px; padding:5px 9px; font-size:12px;">
+                  <option value="">Tüm Aksiyonlar</option>
+                  <option value="ISOLATE_IP">100203 — ISOLATE_IP</option>
+                  <option value="TERMINATE_SESSION">100202 — TERMINATE_SESSION</option>
+                  <option value="RATE_LIMIT">100201 — RATE_LIMIT</option>
+                  <option value="AUDIT_INCREASE">100201 — AUDIT_INCREASE</option>
+                  <option value="ALLOW">100200 — ALLOW</option>
+                </select>
+                <input id="siem-search" type="text" placeholder="Kullanıcı / IP / MITRE ara..." style="background:#0F172A; color:#F8FAFC; border:1px solid #334155; border-radius:7px; padding:5px 10px; font-size:12px;">
+              </div>
+            </div>
+            <div class="table-wrap" style="max-height:460px;">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Kural</th>
+                    <th>Seviye</th>
+                    <th>Kullanıcı</th>
+                    <th>IP</th>
+                    <th>Risk</th>
+                    <th>Aksiyon</th>
+                    <th>MITRE</th>
+                  </tr>
+                </thead>
+                <tbody id="siem-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-head">
+              <div class="panel-title">📄 Ham Olay JSON Yükü (Suricata-Çakışmasız)</div>
+              <span class="panel-meta" id="siem-file-path">alerts.json</span>
+            </div>
+            <pre id="siem-json-pre" class="json-pre">İncelemek için soldaki tablodan bir olay seçin.</pre>
+            <div class="panel-head" style="margin-top:6px;">
+              <div class="panel-title">🛡️ Canlı Wazuh Manager (/var/ossec) Alarmları</div>
+              <span class="panel-meta" id="wazuh-native-count">0 kayıt</span>
+            </div>
+            <div id="wazuh-native-list" class="feed-list" style="max-height:170px;"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===== SCREEN 6: AI POLICY & MULTI-USER PROFILES ===== -->
+      <section id="tab-policy" class="tab-panel hidden">
+        <div class="grid-1-1">
+          <div class="panel">
+            <div class="panel-head">
+              <div class="panel-title">⚙️ Yapay Zeka Savunma Politikası &amp; Eşik Yapılandırması (config.yaml)</div>
+              <span class="panel-meta">Daemon 2 sn içinde hot-reload yapar</span>
+            </div>
+
+            <form id="policy-form">
+              <div class="grid-1-1" style="margin-bottom:10px;">
+                <div class="field">
+                  <label for="pol-mode">Savunma Modu (defense_mode)</label>
+                  <select id="pol-mode" class="engineer-input">
+                    <option value="autonomous">AUTONOMOUS (Tam Otonom Müdahale)</option>
+                    <option value="monitor">MONITOR (Yalnızca İzleme &amp; SIEM)</option>
+                    <option value="simulation">SIMULATION (Simülasyon)</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="pol-unenrolled">Kayıtsız Kullanıcı Politikası</label>
+                  <select id="pol-unenrolled" class="engineer-input">
+                    <option value="monitor">MONITOR (Enroll sırasında güvenli)</option>
+                    <option value="default_model">DEFAULT_MODEL (Varsayılan model)</option>
+                  </select>
+                </div>
+              </div>
+
+              <div class="slider-row">
+                <div class="slider-head"><span>LSTM Anomali Eşiği (anomaly_threshold)</span><strong id="val-anom">0.75</strong></div>
+                <input id="pol-anom" class="engineer-input" type="range" min="0.40" max="0.95" step="0.01" value="0.75">
+              </div>
+              <div class="slider-row">
+                <div class="slider-head"><span>Oturum Sonlandırma Eşiği (terminate_threshold)</span><strong id="val-term">0.80</strong></div>
+                <input id="pol-term" class="engineer-input" type="range" min="0.55" max="0.98" step="0.01" value="0.80">
+              </div>
+              <div class="slider-row">
+                <div class="slider-head"><span>Minimum Ardışık Anomali Serisi (min_streak_for_terminate)</span><strong id="val-streak">3 tuş</strong></div>
+                <input id="pol-streak" class="engineer-input" type="range" min="2" max="7" step="1" value="3">
+              </div>
+              <div class="slider-row">
+                <div class="slider-head"><span>Düşünme Molası Tavan Eşiği (thinking_pause_ms)</span><strong id="val-pause">2000 ms</strong></div>
+                <input id="pol-pause" class="engineer-input" type="range" min="1000" max="6000" step="250" value="2000">
+              </div>
+              <div class="slider-row">
+                <div class="slider-head"><span>IP Karantina TTL Süresi (block_duration_minutes)</span><strong id="val-ttl">15 dk</strong></div>
+                <input id="pol-ttl" class="engineer-input" type="range" min="1" max="120" step="1" value="15">
+              </div>
+
+              <button type="submit" class="btn btn-primary btn-full engineer-only">💾 Politikayı Kaydet (Canlı Hot-Reload)</button>
+            </form>
+          </div>
+
+          <div class="panel">
+            <div class="panel-head">
+              <div class="panel-title">👥 Kayıtlı Çok Kullanıcılı Biyometri Profilleri (.npz)</div>
+              <span class="panel-meta">checkpoints/profiles/</span>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Kullanıcı</th>
+                    <th>Model Boyutu</th>
+                    <th>Kayıt Tuşu</th>
+                    <th>Ort. Uçuş (ms)</th>
+                    <th>Güncelleme</th>
+                  </tr>
+                </thead>
+                <tbody id="profiles-tbody"></tbody>
+              </table>
+            </div>
+            <div class="login-hint" style="margin-top:auto;">
+              <strong>Yeni Kullanıcı Ekleme (VPS / VM):</strong><br>
+              1) <code>sudo insider-defense add-tester &lt;isim&gt;</code><br>
+              2) Kullanıcı SSH ile girip: <code>insider-defense enroll --user &lt;isim&gt;</code><br>
+              3) Çoklu çapraz eğitim: <code>insider-defense retrain-all</code>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+  <script src="/static/app.js"></script>
+</body>
+</html>

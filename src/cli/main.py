@@ -11,6 +11,7 @@ Subcommands:
   whitelist   Add an admin/Tailscale IP to firewall.whitelist_ips (hot-reloaded, prevents VPS lockout)
   add-tester  Safely create a restricted non-sudo Linux SSH test user (for multi-user VPS trials)
   logs        View or follow live defense daemon logs
+  ui          Launch live SENTINEL-AI SOC Web Console (FastAPI + SSE, default 127.0.0.1:8443)
   siem        Install lightweight Wazuh Manager 4.x SIEM + 100200-100203 rules + auditd
   test        Run automated pytest security & equivalence test suite
   uninstall   Stop daemon and cleanly remove systemd service, SSH hook, and iptables chain
@@ -235,6 +236,42 @@ def cmd_logs(args):
     sys.exit(_run(cmd).returncode)
 
 
+def cmd_ui(args):
+    if args.set_password:
+        import getpass
+        from src.web.auth import AuthStore
+        users_file = os.path.join(BASE_DIR, "config", "web_users.json")
+        store = AuthStore(users_file=users_file)
+        pw1 = getpass.getpass(f"Yeni parola ({args.set_password}, en az 6 karakter): ")
+        pw2 = getpass.getpass("Yeni parola (tekrar): ")
+        if pw1 != pw2:
+            print("[-] Parolalar eşleşmiyor.")
+            sys.exit(1)
+        if not store.set_password(args.set_password, pw1):
+            print("[-] Parola en az 6 karakter olmalıdır.")
+            sys.exit(1)
+        print(f"[+] '{args.set_password}' kullanıcısının web panel parolası güncellendi.")
+        return
+
+    try:
+        import uvicorn
+    except ImportError:
+        print("[-] FastAPI/Uvicorn kurulu değil. Kurmak için:")
+        print(f"    {sys.executable} -m pip install fastapi uvicorn httpx")
+        sys.exit(1)
+
+    print("===================================================================")
+    print("  SENTINEL-AI CANLI SOC WEB KONSOLU BAŞLATILIYOR")
+    print("===================================================================")
+    print(f"  Adres      : http://{args.host}:{args.port}")
+    if args.host == "127.0.0.1":
+        print(f"  SSH Tüneli : ssh -L {args.port}:127.0.0.1:{args.port} <kullanici>@<sunucu-ip>")
+    print("  Varsayılan : admin / sentinel-admin (Mühendis) | analyst / sentinel-analyst (Salt-Okunur)")
+    print("  Parola Değ.: sudo insider-defense ui --set-password admin")
+    print("===================================================================")
+    uvicorn.run("src.web.app:app", host=args.host, port=args.port, log_level="info")
+
+
 def cmd_siem(args):
     _require_root("siem")
     script = os.path.join(BASE_DIR, "scripts", "install_wazuh_siem.sh")
@@ -313,6 +350,12 @@ def main():
     p_logs.add_argument("-n", "--lines", type=int, default=30)
     p_logs.add_argument("-f", "--follow", action="store_true")
     p_logs.set_defaults(func=cmd_logs)
+
+    p_ui = sub.add_parser("ui", help="Launch live SENTINEL-AI SOC Web Console (FastAPI + SSE)")
+    p_ui.add_argument("--host", default="127.0.0.1", help="Bind host (default 127.0.0.1; use SSH tunnel or 0.0.0.0)")
+    p_ui.add_argument("--port", type=int, default=8443, help="Bind port (default 8443)")
+    p_ui.add_argument("--set-password", default="", help="Change password for a web user (e.g. admin or analyst)")
+    p_ui.set_defaults(func=cmd_ui)
 
     p_siem = sub.add_parser("siem", help="Install lightweight Wazuh Manager 4.x SIEM + auditd rules")
     p_siem.set_defaults(func=cmd_siem)

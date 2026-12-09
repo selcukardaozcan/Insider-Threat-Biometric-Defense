@@ -39,6 +39,8 @@ Thumbs.db
 .env
 *.local
 credentials.json
+config/web_users.json
+config/.web_session_secret
 
 # Private Academic Reports & Deliverables
 *.pdf
