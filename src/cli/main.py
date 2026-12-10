@@ -269,7 +269,13 @@ def cmd_ui(args):
     print("  Varsayılan : admin / sentinel-admin (Mühendis) | analyst / sentinel-analyst (Salt-Okunur)")
     print("  Parola Değ.: sudo insider-defense ui --set-password admin")
     print("===================================================================")
-    uvicorn.run("src.web.app:app", host=args.host, port=args.port, log_level="info")
+    uvicorn.run(
+        "src.web.app:app",
+        host=args.host,
+        port=args.port,
+        log_level="info",
+        timeout_graceful_shutdown=2,
+    )
 
 
 def cmd_siem(args):

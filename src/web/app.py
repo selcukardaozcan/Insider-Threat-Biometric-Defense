@@ -10,6 +10,7 @@ Zero-Node, ultra-lightweight (~35 MB RAM) real-time SOC server powering all 6 sc
 """
 
 import asyncio
+from contextlib import asynccontextmanager
 import json
 import os
 from typing import Any, Dict, Optional
@@ -61,13 +62,22 @@ def create_app(
     auth = AuthStore(users_file=users_file or os.path.join(resolved_base, "config", "web_users.json"))
     static_dir = os.path.join(os.path.dirname(__file__), "static")
 
+    shutdown_event = asyncio.Event()
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI):
+        yield
+        shutdown_event.set()
+
     app = FastAPI(
         title="SENTINEL-AI SOC Komuta Konsolu",
         description="Autonomous Insider Threat Biometric Defense — Live Web Console",
         version="3.0.0",
+        lifespan=lifespan,
     )
     app.state.bridge = bridge
     app.state.auth = auth
+    app.state.shutdown_event = shutdown_event
 
     def get_current_user(request: Request) -> Dict[str, Any]:
         token = request.cookies.get(COOKIE_NAME, "")
@@ -166,7 +176,7 @@ def create_app(
             last_size = os.path.getsize(path) if os.path.exists(path) else 0
             yield f"event: connected\ndata: {json.dumps({'alerts_file': path})}\n\n"
             heartbeat_ticks = 0
-            while True:
+            while not shutdown_event.is_set():
                 if await request.is_disconnected():
                     break
                 try:
@@ -195,7 +205,11 @@ def create_app(
                 if heartbeat_ticks >= 15:
                     heartbeat_ticks = 0
                     yield "event: ping\ndata: {}\n\n"
-                await asyncio.sleep(0.5)
+                try:
+                    await asyncio.wait_for(shutdown_event.wait(), timeout=0.5)
+                    break
+                except asyncio.TimeoutError:
+                    pass
 
         return StreamingResponse(event_generator(), media_type="text/event-stream")
 
