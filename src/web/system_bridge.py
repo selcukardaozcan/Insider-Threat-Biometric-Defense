@@ -50,6 +50,31 @@ def _validate_ip(raw_ip: str) -> str:
     return ip_str
 
 
+def _read_tail_lines(path: str, max_lines: int = 500, max_bytes: int = 512 * 1024) -> List[str]:
+    """
+    Memory-bounded tail reader using EOF seek().
+    Keeps RAM < 1 MB even if alerts.json or Wazuh logs grow to gigabytes.
+    """
+    if not path or not os.path.exists(path):
+        return []
+    try:
+        size = os.path.getsize(path)
+        with open(path, "rb") as f:
+            if size > max_bytes:
+                f.seek(size - max_bytes)
+                raw = f.read()
+                # Drop partial first line after mid-file seek
+                nl = raw.find(b"\n")
+                if nl != -1:
+                    raw = raw[nl + 1:]
+            else:
+                raw = f.read()
+        lines = raw.decode("utf-8", errors="ignore").splitlines()
+        return lines[-max_lines:]
+    except OSError:
+        return []
+
+
 class SystemBridge:
     def __init__(self, base_dir: Optional[str] = None, config_path: Optional[str] = None, alerts_file: Optional[str] = None):
         self.base_dir = base_dir or os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
@@ -115,6 +140,11 @@ class SystemBridge:
             rl_cfg["audit_threshold"] = round(max(0.20, min(0.95, float(updates["audit_threshold"]))), 2)
         if "terminate_threshold" in updates:
             rl_cfg["terminate_threshold"] = round(max(0.50, min(0.99, float(updates["terminate_threshold"]))), 2)
+        # Enforce threshold ordering invariant: terminate_threshold >= anomaly_threshold
+        cur_anom = float(model_cfg.get("anomaly_threshold", 0.75))
+        cur_term = float(rl_cfg.get("terminate_threshold", 0.80))
+        if cur_term < cur_anom:
+            rl_cfg["terminate_threshold"] = round(min(0.99, cur_anom), 2)
         if "isolate_threshold" in updates:
             rl_cfg["isolate_threshold"] = round(max(0.60, min(0.99, float(updates["isolate_threshold"]))), 2)
         if "min_streak_for_terminate" in updates:
@@ -184,60 +214,48 @@ class SystemBridge:
 
     def read_events(self, limit: int = 300) -> List[Dict[str, Any]]:
         path = self.resolve_alerts_file()
-        if not path or not os.path.exists(path):
-            return []
-        try:
-            with open(path, "r", encoding="utf-8", errors="ignore") as f:
-                lines = f.readlines()[-limit:]
-            events = []
-            for ln in lines:
-                ln = ln.strip()
-                if not ln:
-                    continue
-                try:
-                    ev = json.loads(ln)
-                    action = ev.get("action_taken", "ALLOW")
-                    meta = WAZUH_RULE_MAP.get(action, WAZUH_RULE_MAP["ALLOW"])
-                    ev["wazuh_rule_id"] = meta["rule_id"]
-                    ev["wazuh_level"] = meta["level"]
-                    ev["wazuh_label"] = meta["label"]
-                    ev["mitre_ids"] = meta["mitre"]
-                    events.append(ev)
-                except json.JSONDecodeError:
-                    continue
-            return events
-        except OSError:
-            return []
+        lines = _read_tail_lines(path, max_lines=limit)
+        events = []
+        for ln in lines:
+            ln = ln.strip()
+            if not ln:
+                continue
+            try:
+                ev = json.loads(ln)
+                action = ev.get("action_taken", "ALLOW")
+                meta = WAZUH_RULE_MAP.get(action, WAZUH_RULE_MAP["ALLOW"])
+                ev["wazuh_rule_id"] = meta["rule_id"]
+                ev["wazuh_level"] = meta["level"]
+                ev["wazuh_label"] = meta["label"]
+                ev["mitre_ids"] = meta["mitre"]
+                events.append(ev)
+            except json.JSONDecodeError:
+                continue
+        return events
 
     def read_wazuh_native_alerts(self, limit: int = 40) -> List[Dict[str, Any]]:
         """Reads genuine Wazuh Manager triggered alerts matching our 100200-100203 rules if present."""
-        if not os.path.exists(self.wazuh_alerts_path):
-            return []
+        lines = _read_tail_lines(self.wazuh_alerts_path, max_lines=500, max_bytes=1024 * 1024)
         matched = []
-        try:
-            with open(self.wazuh_alerts_path, "r", encoding="utf-8", errors="ignore") as f:
-                lines = f.readlines()[-400:]
-            for ln in reversed(lines):
-                if '"10020' not in ln and "insider_defense" not in ln:
-                    continue
-                try:
-                    rec = json.loads(ln)
-                    rid = str(rec.get("rule", {}).get("id", ""))
-                    if rid.startswith("10020"):
-                        matched.append({
-                            "timestamp": rec.get("timestamp", ""),
-                            "rule_id": rid,
-                            "level": rec.get("rule", {}).get("level", 0),
-                            "description": rec.get("rule", {}).get("description", ""),
-                            "mitre": rec.get("rule", {}).get("mitre", {}).get("id", []),
-                            "data": rec.get("data", {}),
-                        })
-                        if len(matched) >= limit:
-                            break
-                except json.JSONDecodeError:
-                    continue
-        except OSError:
-            return []
+        for ln in reversed(lines):
+            if '"10020' not in ln and "insider_defense" not in ln:
+                continue
+            try:
+                rec = json.loads(ln)
+                rid = str(rec.get("rule", {}).get("id", ""))
+                if rid.startswith("10020"):
+                    matched.append({
+                        "timestamp": rec.get("timestamp", ""),
+                        "rule_id": rid,
+                        "level": rec.get("rule", {}).get("level", 0),
+                        "description": rec.get("rule", {}).get("description", ""),
+                        "mitre": rec.get("rule", {}).get("mitre", {}).get("id", []),
+                        "data": rec.get("data", {}),
+                    })
+                    if len(matched) >= limit:
+                        break
+            except json.JSONDecodeError:
+                continue
         return matched
 
     def get_profiles(self) -> List[Dict[str, Any]]:
@@ -337,7 +355,7 @@ class SystemBridge:
         action_counts = Counter()
         hourly_counts = defaultdict(lambda: {"allow": 0, "warn": 0, "critical": 0})
 
-        for ev in events:
+        for order_idx, ev in enumerate(events):
             act = ev.get("action_taken", "ALLOW")
             action_counts[act] += 1
             lat = ev.get("latency_ms")
@@ -368,9 +386,12 @@ class SystemBridge:
                 "defense_mode": extra.get("defense_mode", "autonomous"),
                 "latency_ms": ev.get("latency_ms", 0.0),
                 "last_seen": ts,
+                "_order": order_idx,
             }
 
-        sessions = sorted(sessions_map.values(), key=lambda s: s["last_seen"], reverse=True)[:25]
+        sessions = sorted(sessions_map.values(), key=lambda s: s["_order"], reverse=True)[:25]
+        for s in sessions:
+            s.pop("_order", None)
         latencies_sorted = sorted(latencies)
         median_lat = round(latencies_sorted[len(latencies_sorted) // 2], 2) if latencies_sorted else 0.0
         sla_pass_pct = round(

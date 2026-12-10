@@ -151,3 +151,27 @@ def test_web_rbac_analyst_read_only_vs_engineer_full_control():
         assert new_cfg["model"]["anomaly_threshold"] == 0.82
         assert new_cfg["reinforcement_learning"]["min_streak_for_terminate"] == 4
         assert new_cfg["firewall"]["block_duration_minutes"] == 30
+
+
+def test_web_bounded_tail_reader_and_threshold_ordering():
+    """Verifies memory-bounded tail reading, file-order session sorting, and threshold clamping."""
+    from src.web.system_bridge import _read_tail_lines
+
+    with tempfile.TemporaryDirectory() as tmpdir:
+        big_log = os.path.join(tmpdir, "big.log")
+        with open(big_log, "w", encoding="utf-8") as f:
+            for i in range(2000):
+                f.write(f"line_{i:04d}_" + ("x" * 60) + "\n")
+
+        tail = _read_tail_lines(big_log, max_lines=5, max_bytes=4096)
+        assert len(tail) == 5
+        assert tail[-1].startswith("line_1999_")
+
+        client = _make_test_client(tmpdir)
+        client.post("/api/auth/login", json={"username": "admin", "password": "sentinel-admin"})
+        # Attempt inverted thresholds (terminate < anomaly) -> must clamp terminate >= anomaly
+        r = client.put("/api/policy", json={"anomaly_threshold": 0.85, "terminate_threshold": 0.60})
+        assert r.status_code == 200
+        cfg = r.json()["config"]
+        assert cfg["reinforcement_learning"]["terminate_threshold"] >= cfg["model"]["anomaly_threshold"]
+

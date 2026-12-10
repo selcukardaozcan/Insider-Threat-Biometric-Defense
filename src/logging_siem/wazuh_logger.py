@@ -11,9 +11,15 @@ from typing import Dict, Any
 
 
 class WazuhLogger:
-    def __init__(self, log_file: str = "/var/log/insider_defense/alerts.json", socket_path: str = "/var/ossec/queue/sockets/queue"):
+    def __init__(
+        self,
+        log_file: str = "/var/log/insider_defense/alerts.json",
+        socket_path: str = "/var/ossec/queue/sockets/queue",
+        max_bytes: int = 20 * 1024 * 1024,
+    ):
         self.log_file = log_file
         self.socket_path = socket_path
+        self.max_bytes = int(max_bytes)
 
         # Ensure directory exists if possible
         try:
@@ -22,6 +28,16 @@ class WazuhLogger:
             # Fallback to local logs directory if root permission not present
             self.log_file = "logs/alerts.json"
             os.makedirs("logs", exist_ok=True)
+
+    def _rotate_if_needed(self):
+        if self.max_bytes <= 0 or not os.path.exists(self.log_file):
+            return
+        try:
+            if os.path.getsize(self.log_file) >= self.max_bytes:
+                rotated = f"{self.log_file}.1"
+                os.replace(self.log_file, rotated)
+        except OSError:
+            pass
 
     def log_event(self, event_type: str, user: str, session_id: str, src_ip: str,
                   risk_score: float, action_taken: str, latency_ms: float, extra: Dict[str, Any] = None):
@@ -38,8 +54,9 @@ class WazuhLogger:
             "extra": extra or {}
         }
 
-        # Write to JSON log file
+        # Write to JSON log file (with automatic size rotation to bound 24/7 VPS disk usage)
         try:
+            self._rotate_if_needed()
             with open(self.log_file, "a", encoding="utf-8") as f:
                 f.write(json.dumps(payload) + "\n")
         except Exception as e:

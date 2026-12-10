@@ -166,7 +166,11 @@ static int run_transparent_pty(const char *user, const char *session_id, const c
 
     if (pid == 0) {
         /* Child process: become the user's real interactive shell */
+        pid_t expected_ppid = getppid();
         prctl(PR_SET_PDEATHSIG, SIGKILL);
+        if (getppid() != expected_ppid || getppid() == 1) {
+            _exit(1);
+        }
         setenv("INSIDER_SENSOR_ACTIVE", "1", 1);
 
         const char *shell = getenv("SHELL");
@@ -241,7 +245,11 @@ static int run_transparent_pty(const char *user, const char *session_id, const c
         /* 1. User SSH input -> Timestamp immediately, apply active RATE_LIMIT tarpit, forward to bash */
         if (FD_ISSET(STDIN_FILENO, &rfds)) {
             ssize_t n = read(STDIN_FILENO, buf, sizeof(buf));
-            if (n <= 0) {
+            if (n < 0) {
+                if (errno == EINTR) continue;
+                break;
+            }
+            if (n == 0) {
                 break;
             }
 
@@ -283,7 +291,11 @@ static int run_transparent_pty(const char *user, const char *session_id, const c
         /* 2. Bash output -> Forward transparently to user SSH terminal */
         if (FD_ISSET(master_fd, &rfds)) {
             ssize_t n = read(master_fd, buf, sizeof(buf));
-            if (n <= 0) {
+            if (n < 0) {
+                if (errno == EINTR) continue;
+                break;
+            }
+            if (n == 0) {
                 break;
             }
             if (write_all(STDOUT_FILENO, buf, n) < 0) {

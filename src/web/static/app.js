@@ -6,6 +6,8 @@
     sse: null,
     siemEvents: [],
     activeTab: "dashboard",
+    refreshing: false,
+    refreshTimer: null,
   };
 
   const $ = (id) => document.getElementById(id);
@@ -78,6 +80,14 @@
     connectSSE();
   }
 
+  function scheduleRefresh(delayMs = 800) {
+    if (state.refreshTimer) return;
+    state.refreshTimer = setTimeout(() => {
+      state.refreshTimer = null;
+      refreshAll();
+    }, delayMs);
+  }
+
   function connectSSE() {
     if (state.sse) state.sse.close();
     const ind = $("sse-indicator");
@@ -89,7 +99,7 @@
         ind.style.color = "#10B981";
       });
       es.addEventListener("alert", () => {
-        refreshAll();
+        scheduleRefresh(800);
       });
       es.onerror = () => {
         ind.textContent = "SSE Yeniden Bağlanıyor...";
@@ -101,6 +111,8 @@
   }
 
   async function refreshAll() {
+    if (state.refreshing) return;
+    state.refreshing = true;
     try {
       const ov = await api("/api/overview");
       state.overview = ov;
@@ -110,6 +122,8 @@
       if (state.activeTab === "policy") await loadPolicy();
     } catch (e) {
       if (state.user) showToast(e.message, true);
+    } finally {
+      state.refreshing = false;
     }
   }
 

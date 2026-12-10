@@ -411,3 +411,41 @@ def test_dynamic_rl_context_and_configurable_thresholds():
     act4, name4 = agent.decide_action(np.array([0.86, 0.82, 0.8, 0.8], dtype=np.float32))
     assert act4 == 3 and name4 == "TERMINATE_SESSION"
 
+
+def test_wazuh_logger_auto_rotation_bounds_disk_usage():
+    """Verifies alerts.json rotates to alerts.json.1 once max_bytes is reached."""
+    with tempfile.TemporaryDirectory() as tmpdir:
+        log_path = os.path.join(tmpdir, "alerts.json")
+        logger = WazuhLogger(log_file=log_path, socket_path="", max_bytes=400)
+        for i in range(6):
+            logger.log_event(
+                event_type="keystroke_analysis",
+                user="ardaozcan",
+                session_id=f"sess_ardaozcan_{i}",
+                src_ip="10.0.2.2",
+                risk_score=0.1,
+                action_taken="ALLOW",
+                latency_ms=4.0,
+            )
+        assert os.path.exists(log_path)
+        assert os.path.exists(f"{log_path}.1")
+        assert os.path.getsize(log_path) < 800
+
+
+def test_orchestrator_ip_offense_window_decays_after_one_hour():
+    """Verifies repeat-offender IP counts decay after offense_window_seconds."""
+    from src.defense.orchestrator import DefenseOrchestrator
+
+    with tempfile.TemporaryDirectory() as tmpdir:
+        cfg_path = os.path.join(tmpdir, "config.yaml")
+        with open(cfg_path, "w", encoding="utf-8") as f:
+            f.write("system:\n  defense_mode: autonomous\nwazuh:\n  socket_path: ''\n")
+        orch = DefenseOrchestrator(config_path=cfg_path)
+        orch.offense_window_seconds = 3600.0
+
+        assert orch._record_ip_offense("203.0.113.5", now=1000.0) == 1
+        assert orch._record_ip_offense("203.0.113.5", now=1200.0) == 2
+        # 2 hours later -> old offenses decayed, count resets to 1
+        assert orch._record_ip_offense("203.0.113.5", now=8500.0) == 1
+
+

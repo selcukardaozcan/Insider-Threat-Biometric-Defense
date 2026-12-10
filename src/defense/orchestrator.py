@@ -119,7 +119,8 @@ class DefenseOrchestrator:
         self.session_consec_anomalies: Dict[str, int] = {}
         self.session_users: Dict[str, str] = {}
         self.terminated_sessions = set()
-        self.ip_offense_count: Dict[str, int] = {}
+        self.ip_offense_timestamps: Dict[str, list] = {}
+        self.offense_window_seconds: float = 3600.0  # 1-hour sliding decay for repeat offenses
 
         # Preload existing per-user profiles
         self._discover_initial_profiles()
@@ -249,6 +250,15 @@ class DefenseOrchestrator:
 
         return self.lstm, "default"
 
+    def _record_ip_offense(self, src_ip: str, now: Optional[float] = None) -> int:
+        """Records an IP offense in a 60-minute sliding window and returns active count."""
+        current = time.monotonic() if now is None else now
+        cutoff = current - self.offense_window_seconds
+        recent = [t for t in self.ip_offense_timestamps.get(src_ip, []) if t >= cutoff]
+        recent.append(current)
+        self.ip_offense_timestamps[src_ip] = recent
+        return len(recent)
+
     def _load_config(self, path: str) -> Dict[str, Any]:
         if path and os.path.exists(path):
             with open(path, "r", encoding="utf-8") as f:
@@ -309,6 +319,7 @@ class DefenseOrchestrator:
         enforced = False
 
         # 4. Real 5-Stage Autonomous OS Enforcement
+        firewall_blocked = False
         if enforcement_allowed:
             if action_name == "ALLOW":
                 # Restore full typing speed if session recovered from RATE_LIMIT
@@ -320,22 +331,21 @@ class DefenseOrchestrator:
                 self.session_mgr.increase_audit(user, session_id, background=True)
                 enforced = self.session_mgr.apply_rate_limit(session_id)
             elif action_name == "TERMINATE_SESSION":
-                offenses = self.ip_offense_count.get(src_ip, 0) + 1
-                self.ip_offense_count[src_ip] = offenses
+                offenses = self._record_ip_offense(src_ip)
                 self.session_mgr.terminate_session(session_id, username=user)
                 self.session_mgr.clear_audit(user, background=True)
                 if offenses >= 2:
                     action_id, action_name = 4, "ISOLATE_IP"
-                    self.firewall.block_ip(src_ip)
+                    firewall_blocked = self.firewall.block_ip(src_ip)
                 self.terminated_sessions.add(session_id)
                 self.extractor.clear_session(session_id)
                 self.session_users.pop(session_id, None)
                 enforced = True
             elif action_name == "ISOLATE_IP":
-                self.ip_offense_count[src_ip] = self.ip_offense_count.get(src_ip, 0) + 1
+                self._record_ip_offense(src_ip)
                 self.session_mgr.terminate_session(session_id, username=user)
                 self.session_mgr.clear_audit(user, background=True)
-                self.firewall.block_ip(src_ip)
+                firewall_blocked = self.firewall.block_ip(src_ip)
                 self.terminated_sessions.add(session_id)
                 self.extractor.clear_session(session_id)
                 self.session_users.pop(session_id, None)
@@ -372,6 +382,7 @@ class DefenseOrchestrator:
                 "profile": profile_label,
                 "defense_mode": mode_tag.lower(),
                 "enforced": enforced,
+                "firewall_blocked": firewall_blocked,
                 "flight_time_ms": round(float(event.get("flight_time_ms", 0.0)), 2),
             }
         )

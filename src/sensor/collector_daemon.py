@@ -46,9 +46,17 @@ class CollectorDaemon:
             while self.running:
                 readable, _, _ = select.select([self.sock], [], [], 0.1)
                 for s in readable:
-                    data, _ = s.recvfrom(2048)
                     try:
-                        event = json.loads(data.decode("utf-8").strip())
+                        data, _ = s.recvfrom(4096)
+                    except BlockingIOError:
+                        continue
+                    except OSError as err:
+                        print(f"[-] Socket read error: {err}")
+                        continue
+                    if not data:
+                        continue
+                    try:
+                        event = json.loads(data.decode("utf-8", errors="replace").strip())
                         callback(event)
                     except Exception as err:
                         print(f"[-] Malformed sensor packet: {err}")
