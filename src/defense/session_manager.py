@@ -40,11 +40,13 @@ class SessionManager:
         except Exception:
             return None
 
-    def increase_audit(self, username: str, session_id: str) -> bool:
+    def increase_audit(self, username: str, session_id: str, background: bool = False) -> bool:
         """
         ACTION 1 (AUDIT_INCREASE):
         Activates heightened kernel execve auditing for the target user UID via auditctl
         and writes a structured syslog warning for correlation.
+        When background=True (live daemon under CPUQuota=5%), subprocess calls run on a
+        daemon thread so the main keystroke inference loop stays strictly < 50ms.
         """
         if not username:
             return False
@@ -53,38 +55,48 @@ class SessionManager:
             print(f"[DRY-RUN / NON-LINUX] Elevated auditd tracking for user={username} ({session_id})")
             return True
 
-        if self.has_logger:
-            subprocess.run(
-                [
-                    "logger", "-p", "authpriv.warning", "-t", "insider-defense",
-                    f"AUDIT_INCREASE active for user={username} session={session_id}",
-                ],
-                check=False,
-                stderr=subprocess.DEVNULL,
-            )
+        def _exec():
+            if self.has_logger:
+                subprocess.run(
+                    [
+                        "logger", "-p", "authpriv.warning", "-t", "insider-defense",
+                        f"AUDIT_INCREASE active for user={username} session={session_id}",
+                    ],
+                    check=False,
+                    stderr=subprocess.DEVNULL,
+                )
 
-        if username in self.elevated_audit_uids:
-            return True
+            if username in self.elevated_audit_uids:
+                return True
 
-        uid = self._resolve_uid(username)
-        if uid is None or not self.has_auditctl:
+            uid = self._resolve_uid(username)
+            if uid is None or not self.has_auditctl:
+                return False
+
+            cmd = [
+                "auditctl", "-a", "always,exit",
+                "-F", "arch=b64",
+                "-S", "execve",
+                "-F", f"auid={uid}",
+                "-k", "insider_defense_elevated",
+            ]
+            res = subprocess.run(cmd, capture_output=True, text=True, check=False)
+            if res.returncode == 0 or "Rule exists" in (res.stderr or ""):
+                self.elevated_audit_uids[username] = uid
+                print(f"[!] AUTONOMOUS ACTION: Kernel auditd execve elevated for user={username} (auid={uid})")
+                return True
             return False
 
-        cmd = [
-            "auditctl", "-a", "always,exit",
-            "-F", "arch=b64",
-            "-S", "execve",
-            "-F", f"auid={uid}",
-            "-k", "insider_defense_elevated",
-        ]
-        res = subprocess.run(cmd, capture_output=True, text=True, check=False)
-        if res.returncode == 0 or "Rule exists" in (res.stderr or ""):
-            self.elevated_audit_uids[username] = uid
-            print(f"[!] AUTONOMOUS ACTION: Kernel auditd execve elevated for user={username} (auid={uid})")
+        if background:
+            if username in self.elevated_audit_uids:
+                return True
+            import threading
+            threading.Thread(target=_exec, daemon=True).start()
             return True
-        return False
 
-    def clear_audit(self, username: str) -> bool:
+        return _exec()
+
+    def clear_audit(self, username: str, background: bool = False) -> bool:
         """Removes temporary elevated auditctl rule for a user when session clears or terminates."""
         uid = self.elevated_audit_uids.pop(username, None)
         if uid is None or not self.is_linux or not self.has_auditctl:
@@ -96,6 +108,13 @@ class SessionManager:
             "-F", f"auid={uid}",
             "-k", "insider_defense_elevated",
         ]
+        if background:
+            import threading
+            threading.Thread(
+                target=lambda: subprocess.run(cmd, stderr=subprocess.DEVNULL, check=False),
+                daemon=True,
+            ).start()
+            return True
         subprocess.run(cmd, stderr=subprocess.DEVNULL, check=False)
         return True
 

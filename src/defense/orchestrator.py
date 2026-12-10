@@ -315,15 +315,15 @@ class DefenseOrchestrator:
                 self.session_mgr.clear_rate_limit(session_id)
                 enforced = True
             elif action_name == "AUDIT_INCREASE":
-                enforced = self.session_mgr.increase_audit(user, session_id)
+                enforced = self.session_mgr.increase_audit(user, session_id, background=True)
             elif action_name == "RATE_LIMIT":
-                self.session_mgr.increase_audit(user, session_id)
+                self.session_mgr.increase_audit(user, session_id, background=True)
                 enforced = self.session_mgr.apply_rate_limit(session_id)
             elif action_name == "TERMINATE_SESSION":
                 offenses = self.ip_offense_count.get(src_ip, 0) + 1
                 self.ip_offense_count[src_ip] = offenses
                 self.session_mgr.terminate_session(session_id, username=user)
-                self.session_mgr.clear_audit(user)
+                self.session_mgr.clear_audit(user, background=True)
                 if offenses >= 2:
                     action_id, action_name = 4, "ISOLATE_IP"
                     self.firewall.block_ip(src_ip)
@@ -334,7 +334,7 @@ class DefenseOrchestrator:
             elif action_name == "ISOLATE_IP":
                 self.ip_offense_count[src_ip] = self.ip_offense_count.get(src_ip, 0) + 1
                 self.session_mgr.terminate_session(session_id, username=user)
-                self.session_mgr.clear_audit(user)
+                self.session_mgr.clear_audit(user, background=True)
                 self.firewall.block_ip(src_ip)
                 self.terminated_sessions.add(session_id)
                 self.extractor.clear_session(session_id)
