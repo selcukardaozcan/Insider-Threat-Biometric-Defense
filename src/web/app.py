@@ -176,40 +176,43 @@ def create_app(
             last_size = os.path.getsize(path) if os.path.exists(path) else 0
             yield f"event: connected\ndata: {json.dumps({'alerts_file': path})}\n\n"
             heartbeat_ticks = 0
-            while not shutdown_event.is_set():
-                if await request.is_disconnected():
-                    break
-                try:
-                    if os.path.exists(path):
-                        size = os.path.getsize(path)
-                        if size < last_size:
-                            last_size = 0  # log rotated
-                        if size > last_size:
-                            with open(path, "r", encoding="utf-8", errors="ignore") as f:
-                                f.seek(last_size)
-                                chunk = f.read()
-                                last_size = f.tell()
-                            for ln in chunk.splitlines():
-                                ln = ln.strip()
-                                if not ln:
-                                    continue
-                                try:
-                                    ev = json.loads(ln)
-                                    yield f"event: alert\ndata: {json.dumps(ev, ensure_ascii=False)}\n\n"
-                                except json.JSONDecodeError:
-                                    continue
-                except OSError:
-                    pass
+            try:
+                while not shutdown_event.is_set():
+                    if await request.is_disconnected():
+                        break
+                    try:
+                        if os.path.exists(path):
+                            size = os.path.getsize(path)
+                            if size < last_size:
+                                last_size = 0  # log rotated
+                            if size > last_size:
+                                with open(path, "r", encoding="utf-8", errors="ignore") as f:
+                                    f.seek(last_size)
+                                    chunk = f.read()
+                                    last_size = f.tell()
+                                for ln in chunk.splitlines():
+                                    ln = ln.strip()
+                                    if not ln:
+                                        continue
+                                    try:
+                                        ev = json.loads(ln)
+                                        yield f"event: alert\ndata: {json.dumps(ev, ensure_ascii=False)}\n\n"
+                                    except json.JSONDecodeError:
+                                        continue
+                    except OSError:
+                        pass
 
-                heartbeat_ticks += 1
-                if heartbeat_ticks >= 15:
-                    heartbeat_ticks = 0
-                    yield "event: ping\ndata: {}\n\n"
-                try:
-                    await asyncio.wait_for(shutdown_event.wait(), timeout=0.5)
-                    break
-                except asyncio.TimeoutError:
-                    pass
+                    heartbeat_ticks += 1
+                    if heartbeat_ticks >= 15:
+                        heartbeat_ticks = 0
+                        yield "event: ping\ndata: {}\n\n"
+                    try:
+                        await asyncio.wait_for(shutdown_event.wait(), timeout=0.5)
+                        break
+                    except asyncio.TimeoutError:
+                        pass
+            except asyncio.CancelledError:
+                return
 
         return StreamingResponse(event_generator(), media_type="text/event-stream")
 
@@ -264,6 +267,10 @@ def create_app(
     # ---- Static SPA Frontend ----
     if os.path.isdir(static_dir):
         app.mount("/static", StaticFiles(directory=static_dir), name="static")
+
+    @app.get("/favicon.ico")
+    def favicon():
+        return Response(status_code=204)
 
     @app.get("/")
     def serve_index():

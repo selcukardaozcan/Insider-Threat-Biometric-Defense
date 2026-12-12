@@ -56,6 +56,9 @@ class SessionManager:
             return True
 
         def _exec():
+            if username in self.elevated_audit_uids:
+                return True
+
             if self.has_logger:
                 subprocess.run(
                     [
@@ -66,11 +69,9 @@ class SessionManager:
                     stderr=subprocess.DEVNULL,
                 )
 
-            if username in self.elevated_audit_uids:
-                return True
-
             uid = self._resolve_uid(username)
             if uid is None or not self.has_auditctl:
+                self.elevated_audit_uids[username] = -1
                 return False
 
             cmd = [
@@ -99,7 +100,7 @@ class SessionManager:
     def clear_audit(self, username: str, background: bool = False) -> bool:
         """Removes temporary elevated auditctl rule for a user when session clears or terminates."""
         uid = self.elevated_audit_uids.pop(username, None)
-        if uid is None or not self.is_linux or not self.has_auditctl:
+        if uid is None or uid < 0 or not self.is_linux or not self.has_auditctl:
             return True
         cmd = [
             "auditctl", "-d", "always,exit",
