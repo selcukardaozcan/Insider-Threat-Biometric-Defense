@@ -216,3 +216,22 @@ def test_web_overview_includes_live_policy_summary_and_favicon():
         assert "live_sessions" in ov["kpis"]
 
 
+def test_web_live_proc_session_appears_at_zero_keystrokes(monkeypatch):
+    """Verifies a brand-new SSH session discovered in /proc appears immediately at Row 1 with CANLI."""
+    with tempfile.TemporaryDirectory() as tmpdir:
+        client = _make_test_client(tmpdir)
+        monkeypatch.setattr(
+            client.app.state.bridge,
+            "_discover_live_proc_sessions",
+            lambda: [{"session_id": "sess_ardaozcan_9988", "user": "ardaozcan", "src_ip": "10.0.2.2", "pid": 9988}],
+        )
+        client.post("/api/auth/login", json={"username": "admin", "password": "sentinel-admin"})
+        ov = client.get("/api/overview").json()
+        assert ov["kpis"]["live_sessions"] == 1
+        top = ov["sessions"][0]
+        assert top["session_id"] == "sess_ardaozcan_9988"
+        assert top["pid_alive"] is True
+        assert top["action_taken"] == "BUFFERING"
+
+
+

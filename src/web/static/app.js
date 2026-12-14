@@ -8,6 +8,7 @@
     activeTab: "dashboard",
     refreshing: false,
     refreshTimer: null,
+    pollInterval: null,
   };
 
   const $ = (id) => document.getElementById(id);
@@ -55,6 +56,10 @@
       state.sse.close();
       state.sse = null;
     }
+    if (state.pollInterval) {
+      clearInterval(state.pollInterval);
+      state.pollInterval = null;
+    }
     state.user = null;
     $("app-view").classList.add("hidden");
     $("login-view").classList.remove("hidden");
@@ -78,6 +83,10 @@
 
     refreshAll();
     connectSSE();
+    if (state.pollInterval) clearInterval(state.pollInterval);
+    state.pollInterval = setInterval(() => {
+      if (state.user && state.activeTab === "dashboard") refreshAll();
+    }, 5000);
   }
 
   function scheduleRefresh(delayMs = 800) {

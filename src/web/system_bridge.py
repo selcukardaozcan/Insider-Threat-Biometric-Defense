@@ -107,6 +107,54 @@ class SystemBridge:
             return None
         return os.path.exists(f"/proc/{pid}")
 
+    @staticmethod
+    def _discover_live_proc_sessions() -> List[Dict[str, Any]]:
+        """
+        Scans Linux /proc for active `keystroke_collector` SSH sensor processes so newly
+        opened SSH sessions appear IMMEDIATELY in the SOC dashboard (even before 8 keystrokes!).
+        """
+        if platform.system().lower() != "linux" or not os.path.isdir("/proc"):
+            return []
+        live = []
+        try:
+            import pwd
+        except ImportError:
+            return []
+        for entry in os.listdir("/proc"):
+            if not entry.isdigit():
+                continue
+            pid = int(entry)
+            try:
+                with open(f"/proc/{pid}/comm", "r", encoding="utf-8", errors="ignore") as f:
+                    comm = f.read().strip()
+                if comm != "keystroke_collector":
+                    continue
+                st = os.stat(f"/proc/{pid}")
+                try:
+                    uname = pwd.getpwuid(st.st_uid).pw_name
+                except KeyError:
+                    uname = str(st.st_uid)
+                src_ip = "-"
+                try:
+                    with open(f"/proc/{pid}/environ", "rb") as ef:
+                        for kv in ef.read().split(b"\x00"):
+                            if kv.startswith(b"SSH_CLIENT="):
+                                val = kv.split(b"=", 1)[1].decode("utf-8", errors="ignore").strip()
+                                if val:
+                                    src_ip = val.split()[0]
+                                break
+                except OSError:
+                    pass
+                live.append({
+                    "session_id": f"sess_{uname}_{pid}",
+                    "user": uname,
+                    "src_ip": src_ip,
+                    "pid": pid,
+                })
+            except OSError:
+                continue
+        return live
+
     def terminate_session_manual(self, session_id: str, username: str = "", src_ip: str = "-", actor: str = "admin") -> Dict[str, Any]:
         """Executes real surgical PID SIGKILL from SOC Web Console and logs SIEM audit record."""
         if not session_id or not session_id.startswith("sess_"):
@@ -427,11 +475,38 @@ class SystemBridge:
                 "_order": order_idx,
             }
 
+        # Merge real-time /proc keystroke_collector sessions (visible immediately even before min_keys=8!)
+        live_proc = self._discover_live_proc_sessions()
+        max_order = len(events) + 100
+        for idx, lp in enumerate(live_proc):
+            sid = lp["session_id"]
+            if sid not in sessions_map:
+                prof_exists = os.path.exists(os.path.join(self.profiles_dir, f"{lp['user']}.npz"))
+                sessions_map[sid] = {
+                    "session_id": sid,
+                    "user": lp["user"],
+                    "src_ip": lp["src_ip"],
+                    "profile": f"profile:{lp['user']}" if prof_exists else "default",
+                    "risk_score": 0.0,
+                    "ema_risk": 0.0,
+                    "streak": 0,
+                    "flight_time_ms": None,
+                    "action_taken": "BUFFERING",
+                    "defense_mode": health.get("defense_mode", "autonomous"),
+                    "latency_ms": 0.0,
+                    "last_seen": datetime.now().strftime("%Y-%m-%dT%H:%M:%S"),
+                    "_order": max_order + idx,
+                }
+            else:
+                # Always float currently alive sessions above historical closed ones
+                sessions_map[sid]["_order"] = max_order + idx
+
         sessions = sorted(sessions_map.values(), key=lambda s: s["_order"], reverse=True)[:25]
+        live_pids = {lp["session_id"] for lp in live_proc}
         live_count = 0
         for s in sessions:
             s.pop("_order", None)
-            alive = self._is_pid_alive(s["session_id"])
+            alive = True if s["session_id"] in live_pids else self._is_pid_alive(s["session_id"])
             s["pid_alive"] = alive
             if alive is True:
                 live_count += 1
