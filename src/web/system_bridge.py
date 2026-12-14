@@ -28,6 +28,7 @@ from src.logging_siem.wazuh_logger import WazuhLogger
 
 WAZUH_RULE_MAP = {
     "ALLOW": {"rule_id": 100200, "level": 3, "label": "Normal Biyometri", "mitre": []},
+    "MONITOR_ONLY": {"rule_id": 100201, "level": 8, "label": "İzleme Modu Anomalisi (Müdahale Yok)", "mitre": ["T1078"]},
     "AUDIT_INCREASE": {"rule_id": 100201, "level": 8, "label": "Biyometrik Anomali (Denetim Artırıldı)", "mitre": ["T1078"]},
     "RATE_LIMIT": {"rule_id": 100201, "level": 8, "label": "Yüksek Anomali (TTY Tarpit Aktif)", "mitre": ["T1078"]},
     "TERMINATE_SESSION": {"rule_id": 100202, "level": 12, "label": "İç Tehdit Doğrulandı (SIGKILL)", "mitre": ["T1078.003"]},

@@ -365,17 +365,21 @@ class DefenseOrchestrator:
         )
 
         # 5. Wazuh SIEM Security Event (matches rules 100200-100203)
-        event_type = "anomaly_detected" if action_name != "ALLOW" else "keystroke_analysis"
+        # In monitor / monitor-unenrolled mode, never emit fake TERMINATE/ISOLATE_IP enforcement
+        # into Wazuh 100202/100203; log MONITOR_ONLY + recommended_action instead!
+        logged_action = action_name if enforcement_allowed else ("MONITOR_ONLY" if action_name != "ALLOW" else "ALLOW")
+        event_type = "anomaly_detected" if logged_action != "ALLOW" else "keystroke_analysis"
         self.logger.log_event(
             event_type=event_type,
             user=user,
             session_id=session_id,
             src_ip=src_ip,
             risk_score=risk_score,
-            action_taken=action_name,
+            action_taken=logged_action,
             latency_ms=latency_ms,
             extra={
                 "action_id": action_id,
+                "recommended_action": action_name,
                 "streak": streak,
                 "ema_risk": round(ema_risk, 4),
                 "context_score": round(context_score, 3),
