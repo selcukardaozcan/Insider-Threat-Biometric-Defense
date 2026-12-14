@@ -9,6 +9,7 @@
     refreshing: false,
     refreshTimer: null,
     pollInterval: null,
+    lastSessionsKey: "",
   };
 
   const $ = (id) => document.getElementById(id);
@@ -165,45 +166,36 @@
     $("kpi-events").textContent = k.total_events ?? 0;
     $("kpi-sla").textContent = `%${k.sla_pass_pct ?? 100} <500ms`;
 
-    // Multi-user active sessions table
+    // Multi-user active sessions table (diff-guarded so 5s refresh never detaches Kes button mid-click)
     const isEng = state.user && state.user.role === "engineer";
     const tbody = $("sessions-tbody");
     const sessions = ov.sessions || [];
-    if (!sessions.length) {
-      tbody.innerHTML = `<tr><td colspan="8" style="color:#64748B; text-align:center; padding:18px;">Henüz canlı SSH oturumu kaydedilmedi.</td></tr>`;
-    } else {
-      tbody.innerHTML = sessions.map((s) => {
-        const riskColor = s.risk_score >= 0.75 ? "#EF4444" : (s.risk_score >= 0.55 ? "#F59E0B" : "#10B981");
-        const aliveBadge = s.pid_alive === true
-          ? `<span class="badge badge-ALLOW">CANLI</span>`
-          : (s.pid_alive === false ? `<span style="color:#64748B; font-size:11px;">Kapalı</span>` : `<span style="color:#64748B; font-size:11px;">Seri ${s.streak ?? 0}</span>`);
-        const killBtn = s.pid_alive === false
-          ? `<span style="color:#475569; font-size:11px;">—</span>`
-          : `<button type="button" class="btn btn-danger btn-sm btn-kill-sess" data-sid="${esc(s.session_id)}" data-user="${esc(s.user)}" data-ip="${esc(s.src_ip)}" ${isEng ? "" : "disabled"}>Kes</button>`;
-        return `<tr class="clickable" data-sid="${esc(s.session_id)}">
-          <td><code>${esc(s.session_id)}</code></td>
-          <td><strong>${esc(s.user)}</strong> <span style="color:#64748B; font-size:11px;">(${esc(s.profile)})</span></td>
-          <td>${esc(s.src_ip)}</td>
-          <td><strong style="color:${riskColor}">${Number(s.risk_score).toFixed(3)}</strong> <span style="color:#64748B;">/ ${Number(s.ema_risk).toFixed(2)}</span></td>
-          <td>${aliveBadge}</td>
-          <td>${badgeHtml(s.action_taken)}</td>
-          <td>${Number(s.latency_ms).toFixed(1)} ms</td>
-          <td>${killBtn}</td>
-        </tr>`;
-      }).join("");
-      tbody.querySelectorAll("tr[data-sid]").forEach((tr) => {
-        tr.addEventListener("click", (ev) => {
-          if (ev.target.closest(".btn-kill-sess")) return;
-          state.selectedSession = tr.dataset.sid;
-          switchTab("biometrics");
-        });
-      });
-      tbody.querySelectorAll(".btn-kill-sess").forEach((btn) => {
-        btn.addEventListener("click", async (ev) => {
-          ev.stopPropagation();
-          await manualKillSession(btn.dataset.sid, btn.dataset.user, btn.dataset.ip);
-        });
-      });
+    const nextSessionsKey = JSON.stringify({ isEng, sessions });
+    if (nextSessionsKey !== state.lastSessionsKey) {
+      state.lastSessionsKey = nextSessionsKey;
+      if (!sessions.length) {
+        tbody.innerHTML = `<tr><td colspan="8" style="color:#64748B; text-align:center; padding:18px;">Henüz canlı SSH oturumu kaydedilmedi.</td></tr>`;
+      } else {
+        tbody.innerHTML = sessions.map((s) => {
+          const riskColor = s.risk_score >= 0.75 ? "#EF4444" : (s.risk_score >= 0.55 ? "#F59E0B" : "#10B981");
+          const aliveBadge = s.pid_alive === true
+            ? `<span class="badge badge-ALLOW">CANLI</span>`
+            : (s.pid_alive === false ? `<span style="color:#64748B; font-size:11px;">Kapalı</span>` : `<span style="color:#64748B; font-size:11px;">Seri ${s.streak ?? 0}</span>`);
+          const killBtn = s.pid_alive === false
+            ? `<span style="color:#475569; font-size:11px;">—</span>`
+            : `<button type="button" class="btn btn-danger btn-sm btn-kill-sess" data-sid="${esc(s.session_id)}" data-user="${esc(s.user)}" data-ip="${esc(s.src_ip)}" ${isEng ? "" : "disabled"}>Kes</button>`;
+          return `<tr class="clickable" data-sid="${esc(s.session_id)}">
+            <td><code>${esc(s.session_id)}</code></td>
+            <td><strong>${esc(s.user)}</strong> <span style="color:#64748B; font-size:11px;">(${esc(s.profile)})</span></td>
+            <td>${esc(s.src_ip)}</td>
+            <td><strong style="color:${riskColor}">${Number(s.risk_score).toFixed(3)}</strong> <span style="color:#64748B;">/ ${Number(s.ema_risk).toFixed(2)}</span></td>
+            <td>${aliveBadge}</td>
+            <td>${badgeHtml(s.action_taken)}</td>
+            <td>${Number(s.latency_ms).toFixed(1)} ms</td>
+            <td>${killBtn}</td>
+          </tr>`;
+        }).join("");
+      }
     }
 
     // Populate session selector for Screen 3
@@ -546,7 +538,20 @@
     enterLogin();
   });
 
-  $("btn-refresh").addEventListener("click", () => refreshAll());
+  $("btn-refresh").addEventListener("click", () => { state.lastSessionsKey = ""; refreshAll(); });
+  $("sessions-tbody").addEventListener("click", async (ev) => {
+    const killBtn = ev.target.closest(".btn-kill-sess");
+    if (killBtn && !killBtn.disabled) {
+      ev.stopPropagation();
+      await manualKillSession(killBtn.dataset.sid, killBtn.dataset.user, killBtn.dataset.ip);
+      return;
+    }
+    const tr = ev.target.closest("tr[data-sid]");
+    if (tr) {
+      state.selectedSession = tr.dataset.sid;
+      switchTab("biometrics");
+    }
+  });
   $("btn-bio-kill").addEventListener("click", () => {
     const sid = $("session-select").value || state.selectedSession;
     const sess = ((state.overview && state.overview.sessions) || []).find((s) => s.session_id === sid);

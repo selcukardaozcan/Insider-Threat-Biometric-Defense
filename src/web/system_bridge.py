@@ -540,10 +540,15 @@ class SystemBridge:
 
         sessions = sorted(sessions_map.values(), key=lambda s: s["_order"], reverse=True)[:25]
         live_pids = {lp["session_id"] for lp in live_proc}
+        is_linux_proc = platform.system().lower() == "linux" and os.path.isdir("/proc")
         live_count = 0
         for s in sessions:
             s.pop("_order", None)
-            alive = True if s["session_id"] in live_pids else self._is_pid_alive(s["session_id"])
+            # Only verified live keystroke_collector processes count as CANLI (prevents Linux PID reuse false positives)
+            if is_linux_proc:
+                alive = s["session_id"] in live_pids
+            else:
+                alive = True if s["session_id"] in live_pids else None
             s["pid_alive"] = alive
             if alive is True:
                 live_count += 1

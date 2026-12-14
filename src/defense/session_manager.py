@@ -119,6 +119,31 @@ class SessionManager:
         subprocess.run(cmd, stderr=subprocess.DEVNULL, check=False)
         return True
 
+    @staticmethod
+    def _is_collector_pid(pid: int) -> bool:
+        """
+        Verifies on Linux that /proc/<pid> actually belongs to `keystroke_collector`
+        (protecting against Linux PID reuse killing an unrelated process).
+        """
+        proc_dir = f"/proc/{pid}"
+        if not os.path.isdir("/proc"):
+            return True  # Non-Linux / mocked unit-test environment
+        if not os.path.exists(proc_dir):
+            return False
+        comm = ""
+        cmdline = ""
+        try:
+            with open(f"{proc_dir}/comm", "r", encoding="utf-8", errors="ignore") as f:
+                comm = f.read().strip()
+        except OSError:
+            pass
+        try:
+            with open(f"{proc_dir}/cmdline", "rb") as cf:
+                cmdline = cf.read().replace(b"\x00", b" ").decode("utf-8", errors="ignore").strip()
+        except OSError:
+            pass
+        return ("keystroke_collector" in cmdline) or comm.startswith("keystroke_colle")
+
     def apply_rate_limit(self, session_id: str) -> bool:
         """
         ACTION 2 (RATE_LIMIT):
@@ -190,6 +215,9 @@ class SessionManager:
 
         pid = self.extract_pid(session_id)
         if pid is not None:
+            if not self._is_collector_pid(pid):
+                print(f"[*] Target PID {pid} ({session_id}) is no longer a live keystroke_collector (PID reused or exited); skipping SIGKILL.")
+                return True
             try:
                 os.kill(pid, 9)  # SIGKILL (PR_SET_PDEATHSIG also kills child bash)
                 return True

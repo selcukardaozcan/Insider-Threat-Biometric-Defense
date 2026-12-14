@@ -449,3 +449,21 @@ def test_orchestrator_ip_offense_window_decays_after_one_hour():
         assert orch._record_ip_offense("203.0.113.5", now=8500.0) == 1
 
 
+def test_session_manager_refuses_to_kill_reused_unrelated_pid(monkeypatch):
+    """Safety invariant: if a historical PID was reused by another process, SIGKILL MUST NOT fire."""
+    mgr = SessionManager()
+    mgr.is_linux = True
+
+    kill_called = {"called": False}
+
+    def fake_kill(pid, sig):
+        kill_called["called"] = True
+
+    monkeypatch.setattr("os.kill", fake_kill)
+    monkeypatch.setattr(mgr, "_is_collector_pid", lambda pid: False)
+
+    assert mgr.terminate_session("sess_ardaozcan_4660", username="ardaozcan") is True
+    assert kill_called["called"] is False
+
+
+
