@@ -208,7 +208,6 @@ def test_session_manager_real_rate_limit_and_audit_increase(monkeypatch):
     mgr = SessionManager()
     mgr.is_linux = True
     mgr.has_auditctl = True
-    mgr.has_logger = False
 
     sent_signals = []
     audit_cmds = []

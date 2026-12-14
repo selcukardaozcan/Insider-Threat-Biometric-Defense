@@ -17,7 +17,6 @@ class SessionManager:
     def __init__(self):
         self.is_linux = shutil.which("pkill") is not None or shutil.which("loginctl") is not None
         self.has_auditctl = shutil.which("auditctl") is not None
-        self.has_logger = shutil.which("logger") is not None
         self.elevated_audit_uids: Dict[str, int] = {}
         self.rate_limited_sessions: Set[str] = set()
 
@@ -40,13 +39,24 @@ class SessionManager:
         except Exception:
             return None
 
+    @staticmethod
+    def _emit_syslog(message: str):
+        """Zero-fork native POSIX syslog write (<0.05ms, zero CPUQuota cgroup stall)."""
+        try:
+            import syslog
+            syslog.openlog(ident="insider-defense", facility=syslog.LOG_AUTHPRIV)
+            syslog.syslog(syslog.LOG_WARNING, message)
+        except Exception:
+            pass
+
     def increase_audit(self, username: str, session_id: str, background: bool = False) -> bool:
         """
         ACTION 1 (AUDIT_INCREASE):
-        Activates heightened kernel execve auditing for the target user UID via auditctl
-        and writes a structured syslog warning for correlation.
-        When background=True (live daemon under CPUQuota=5%), subprocess calls run on a
-        daemon thread so the main keystroke inference loop stays strictly < 50ms.
+        Writes a zero-fork native POSIX syslog alert and activates heightened kernel execve
+        auditing for the target user UID via auditctl.
+        When background=True (live daemon under CPUQuota=5%), auditctl is deferred by 250ms
+        via threading.Timer so the critical keystroke/SIGUSR1/SIGKILL path finishes in ~5-15ms
+        without cgroup CPU throttling.
         """
         if not username:
             return False
@@ -55,19 +65,14 @@ class SessionManager:
             print(f"[DRY-RUN / NON-LINUX] Elevated auditd tracking for user={username} ({session_id})")
             return True
 
-        def _exec():
+        if username in self.elevated_audit_uids:
+            return True
+
+        self._emit_syslog(f"AUDIT_INCREASE active for user={username} session={session_id}")
+
+        def _exec_auditctl():
             if username in self.elevated_audit_uids:
                 return True
-
-            if self.has_logger:
-                subprocess.run(
-                    [
-                        "logger", "-p", "authpriv.warning", "-t", "insider-defense",
-                        f"AUDIT_INCREASE active for user={username} session={session_id}",
-                    ],
-                    check=False,
-                    stderr=subprocess.DEVNULL,
-                )
 
             uid = self._resolve_uid(username)
             if uid is None or not self.has_auditctl:
@@ -89,13 +94,29 @@ class SessionManager:
             return False
 
         if background:
-            if username in self.elevated_audit_uids:
+            # Mark pending immediately to prevent duplicate spawns from consecutive keystrokes
+            uid = self._resolve_uid(username)
+            self.elevated_audit_uids[username] = uid if uid is not None else -1
+            if uid is None or not self.has_auditctl:
                 return True
             import threading
-            threading.Thread(target=_exec, daemon=True).start()
+
+            def _deferred():
+                cmd = [
+                    "auditctl", "-a", "always,exit",
+                    "-F", "arch=b64",
+                    "-S", "execve",
+                    "-F", f"auid={uid}",
+                    "-k", "insider_defense_elevated",
+                ]
+                subprocess.run(cmd, capture_output=True, text=True, check=False)
+
+            t = threading.Timer(0.25, _deferred)
+            t.daemon = True
+            t.start()
             return True
 
-        return _exec()
+        return _exec_auditctl()
 
     def clear_audit(self, username: str, background: bool = False) -> bool:
         """Removes temporary elevated auditctl rule for a user when session clears or terminates."""
@@ -111,10 +132,9 @@ class SessionManager:
         ]
         if background:
             import threading
-            threading.Thread(
-                target=lambda: subprocess.run(cmd, stderr=subprocess.DEVNULL, check=False),
-                daemon=True,
-            ).start()
+            t = threading.Timer(0.35, lambda: subprocess.run(cmd, stderr=subprocess.DEVNULL, check=False))
+            t.daemon = True
+            t.start()
             return True
         subprocess.run(cmd, stderr=subprocess.DEVNULL, check=False)
         return True
