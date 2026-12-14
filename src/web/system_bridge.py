@@ -105,7 +105,31 @@ class SystemBridge:
         pid = SessionManager.extract_pid(session_id)
         if pid is None or platform.system().lower() != "linux":
             return None
-        return os.path.exists(f"/proc/{pid}")
+        stat_path = f"/proc/{pid}/stat"
+        if not os.path.exists(stat_path):
+            return False
+        try:
+            with open(stat_path, "r", encoding="utf-8", errors="ignore") as f:
+                raw = f.read()
+            # Format: "<pid> (<comm>) <state> ..." -> state 'Z' (zombie) or 'X' (dead) means terminated
+            rparen = raw.rfind(")")
+            if rparen != -1 and len(raw) > rparen + 2:
+                proc_state = raw[rparen + 2]
+                if proc_state in ("Z", "X", "x"):
+                    return False
+        except OSError:
+            return False
+        return True
+
+    @staticmethod
+    def _is_collector_process(comm: str, cmdline: str) -> bool:
+        """
+        Matches keystroke_collector safely even though Linux TASK_COMM_LEN truncates
+        /proc/<pid>/comm to 15 chars ('keystroke_colle').
+        """
+        if "keystroke_collector" in (cmdline or ""):
+            return True
+        return (comm or "").startswith("keystroke_colle")
 
     @staticmethod
     def _discover_live_proc_sessions() -> List[Dict[str, Any]]:
@@ -125,9 +149,22 @@ class SystemBridge:
                 continue
             pid = int(entry)
             try:
-                with open(f"/proc/{pid}/comm", "r", encoding="utf-8", errors="ignore") as f:
-                    comm = f.read().strip()
-                if comm != "keystroke_collector":
+                comm = ""
+                cmdline = ""
+                try:
+                    with open(f"/proc/{pid}/comm", "r", encoding="utf-8", errors="ignore") as f:
+                        comm = f.read().strip()
+                except OSError:
+                    pass
+                try:
+                    with open(f"/proc/{pid}/cmdline", "rb") as cf:
+                        cmdline = cf.read().replace(b"\x00", b" ").decode("utf-8", errors="ignore").strip()
+                except OSError:
+                    pass
+                if not SystemBridge._is_collector_process(comm, cmdline):
+                    continue
+                # Skip zombie processes
+                if SystemBridge._is_pid_alive(f"sess_x_{pid}") is False:
                     continue
                 st = os.stat(f"/proc/{pid}")
                 try:

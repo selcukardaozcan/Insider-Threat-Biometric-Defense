@@ -233,5 +233,11 @@ def test_web_live_proc_session_appears_at_zero_keystrokes(monkeypatch):
         assert top["pid_alive"] is True
         assert top["action_taken"] == "BUFFERING"
 
+        # Verify Linux TASK_COMM_LEN (15-char) truncated comm & full cmdline matching
+        from src.web.system_bridge import SystemBridge
+        assert SystemBridge._is_collector_process("keystroke_colle", "") is True
+        assert SystemBridge._is_collector_process("bash", "/usr/local/libexec/insider-defense/keystroke_collector --silent") is True
+        assert SystemBridge._is_collector_process("sshd", "/usr/sbin/sshd -D") is False
+
 
 
