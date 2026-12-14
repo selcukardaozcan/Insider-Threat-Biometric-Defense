@@ -36,6 +36,11 @@ class IPRequest(BaseModel):
     ip: str
 
 
+class TerminateSessionRequest(BaseModel):
+    user: str = ""
+    src_ip: str = "-"
+
+
 class PolicyUpdateRequest(BaseModel):
     defense_mode: Optional[str] = None
     unenrolled_policy: Optional[str] = None
@@ -251,6 +256,23 @@ def create_app(
         try:
             state = bridge.remove_whitelist_ip(req.ip)
             return {"ok": True, "firewall": state}
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e))
+
+    @app.post("/api/sessions/{session_id}/terminate")
+    def api_terminate_session(
+        session_id: str,
+        req: TerminateSessionRequest = TerminateSessionRequest(),
+        user: Dict[str, Any] = Depends(require_engineer),
+    ):
+        try:
+            res = bridge.terminate_session_manual(
+                session_id=session_id,
+                username=req.user,
+                src_ip=req.src_ip,
+                actor=user.get("username", "admin"),
+            )
+            return res
         except ValueError as e:
             raise HTTPException(status_code=400, detail=str(e))
 

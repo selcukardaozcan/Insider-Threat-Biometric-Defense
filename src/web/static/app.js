@@ -149,7 +149,7 @@
     $("sla-pill").textContent = `Medyan SLA: ${k.median_latency_ms} ms (${k.sla_pass_pct}%)`;
 
     $("kpi-sessions").textContent = k.active_sessions ?? 0;
-    $("kpi-profiles").textContent = `${k.enrolled_profiles ?? 0} kayıtlı profil`;
+    $("kpi-profiles").textContent = `${k.live_sessions ?? 0} canlı PID • ${k.enrolled_profiles ?? 0} profil`;
     $("kpi-kills").textContent = k.terminations ?? 0;
     $("kpi-warns").textContent = `${k.warnings ?? 0} sarı/turuncu uyarı`;
     $("kpi-blocked").textContent = k.blocked_ip_count ?? 0;
@@ -157,27 +157,42 @@
     $("kpi-sla").textContent = `%${k.sla_pass_pct ?? 100} <500ms`;
 
     // Multi-user active sessions table
+    const isEng = state.user && state.user.role === "engineer";
     const tbody = $("sessions-tbody");
     const sessions = ov.sessions || [];
     if (!sessions.length) {
-      tbody.innerHTML = `<tr><td colspan="7" style="color:#64748B; text-align:center; padding:18px;">Henüz canlı SSH oturumu kaydedilmedi.</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="8" style="color:#64748B; text-align:center; padding:18px;">Henüz canlı SSH oturumu kaydedilmedi.</td></tr>`;
     } else {
       tbody.innerHTML = sessions.map((s) => {
         const riskColor = s.risk_score >= 0.75 ? "#EF4444" : (s.risk_score >= 0.55 ? "#F59E0B" : "#10B981");
+        const aliveBadge = s.pid_alive === true
+          ? `<span class="badge badge-ALLOW">CANLI</span>`
+          : (s.pid_alive === false ? `<span style="color:#64748B; font-size:11px;">Kapalı</span>` : `<span style="color:#64748B; font-size:11px;">Seri ${s.streak ?? 0}</span>`);
+        const killBtn = s.pid_alive === false
+          ? `<span style="color:#475569; font-size:11px;">—</span>`
+          : `<button type="button" class="btn btn-danger btn-sm btn-kill-sess" data-sid="${esc(s.session_id)}" data-user="${esc(s.user)}" data-ip="${esc(s.src_ip)}" ${isEng ? "" : "disabled"}>Kes</button>`;
         return `<tr class="clickable" data-sid="${esc(s.session_id)}">
           <td><code>${esc(s.session_id)}</code></td>
           <td><strong>${esc(s.user)}</strong> <span style="color:#64748B; font-size:11px;">(${esc(s.profile)})</span></td>
           <td>${esc(s.src_ip)}</td>
           <td><strong style="color:${riskColor}">${Number(s.risk_score).toFixed(3)}</strong> <span style="color:#64748B;">/ ${Number(s.ema_risk).toFixed(2)}</span></td>
-          <td>${s.streak ?? 0}</td>
+          <td>${aliveBadge}</td>
           <td>${badgeHtml(s.action_taken)}</td>
           <td>${Number(s.latency_ms).toFixed(1)} ms</td>
+          <td>${killBtn}</td>
         </tr>`;
       }).join("");
       tbody.querySelectorAll("tr[data-sid]").forEach((tr) => {
-        tr.addEventListener("click", () => {
+        tr.addEventListener("click", (ev) => {
+          if (ev.target.closest(".btn-kill-sess")) return;
           state.selectedSession = tr.dataset.sid;
           switchTab("biometrics");
+        });
+      });
+      tbody.querySelectorAll(".btn-kill-sess").forEach((btn) => {
+        btn.addEventListener("click", async (ev) => {
+          ev.stopPropagation();
+          await manualKillSession(btn.dataset.sid, btn.dataset.user, btn.dataset.ip);
         });
       });
     }
@@ -287,17 +302,40 @@
     }).join("");
   }
 
+  async function manualKillSession(sid, user = "", srcIp = "-") {
+    if (!sid) return;
+    try {
+      const res = await api(`/api/sessions/${encodeURIComponent(sid)}/terminate`, {
+        method: "POST",
+        body: JSON.stringify({ user, src_ip: srcIp }),
+      });
+      showToast(`${sid} oturumuna cerrahi SIGKILL gönderildi (${res.latency_ms} ms).`);
+      refreshAll();
+    } catch (ex) {
+      showToast(ex.message, true);
+    }
+  }
+
   function renderBiometricWave(evs) {
     const svg = $("bio-wave-svg");
+    const ps = (state.overview && state.overview.policy_summary) || {};
+    const thresh = Number(ps.anomaly_threshold ?? 0.75);
+    const pauseMs = Number(ps.thinking_pause_ms ?? 2000);
+    const capMs = Number(ps.thinking_pause_cap_ms ?? 1200);
+    const capEl = $("bio-threshold-caption");
+    if (capEl) {
+      capEl.textContent = `Canlı Eşik Çizgisi: ${thresh.toFixed(2)} • Düşünme Molası Tavanı: ${pauseMs}ms → ${capMs}ms`;
+    }
     if (!evs.length) {
       svg.innerHTML = `<text x="460" y="110" text-anchor="middle" fill="#64748B" font-size="13">Seçili oturum için analiz kaydı yok</text>`;
       return;
     }
     const W = 880, H = 180, ox = 25, oy = 15;
     const step = evs.length > 1 ? W / (evs.length - 1) : W;
-    const threshY = oy + (1 - 0.75) * H;
+    const threshY = oy + (1 - thresh) * H;
 
     let bars = "";
+    let dots = "";
     const riskPts = [];
     const emaPts = [];
     evs.forEach((e, i) => {
@@ -305,12 +343,15 @@
       const risk = Math.max(0, Math.min(1, Number(e.risk_score || 0)));
       const ema = Math.max(0, Math.min(1, Number((e.extra || {}).ema_risk ?? risk)));
       const flight = Math.min(1500, Number((e.extra || {}).flight_time_ms || 0));
-      riskPts.push(`${x.toFixed(1)},${(oy + (1 - risk) * H).toFixed(1)}`);
+      const ry = oy + (1 - risk) * H;
+      riskPts.push(`${x.toFixed(1)},${ry.toFixed(1)}`);
       emaPts.push(`${x.toFixed(1)},${(oy + (1 - ema) * H).toFixed(1)}`);
       if (flight > 0) {
         const bh = (flight / 1500) * (H * 0.55);
         bars += `<rect x="${(x - 3).toFixed(1)}" y="${(oy + H - bh).toFixed(1)}" width="6" height="${bh.toFixed(1)}" fill="rgba(249,115,22,0.28)" rx="1"/>`;
       }
+      const dotColor = risk >= thresh ? "#EF4444" : "#10B981";
+      dots += `<circle cx="${x.toFixed(1)}" cy="${ry.toFixed(1)}" r="3.2" fill="${dotColor}"><title>#${i + 1} | Risk: ${risk.toFixed(3)} | EMA: ${ema.toFixed(3)} | Flight: ${flight.toFixed(0)}ms | ${esc(e.action_taken)}</title></circle>`;
     });
 
     svg.innerHTML = `
@@ -318,10 +359,11 @@
       <line x1="${ox}" y1="${oy + H/2}" x2="${ox + W}" y2="${oy + H/2}" stroke="#1F2937" stroke-width="1"/>
       <line x1="${ox}" y1="${oy + H}" x2="${ox + W}" y2="${oy + H}" stroke="#334155" stroke-width="1"/>
       <line x1="${ox}" y1="${threshY}" x2="${ox + W}" y2="${threshY}" stroke="#EF4444" stroke-dasharray="6,4" stroke-width="1.2"/>
-      <text x="${ox + 4}" y="${threshY - 4}" fill="#FCA5A5" font-size="10">Anomali Eşiği (0.75)</text>
+      <text x="${ox + 4}" y="${threshY - 4}" fill="#FCA5A5" font-size="10">Canlı Anomali Eşiği (${thresh.toFixed(2)})</text>
       ${bars}
       <polyline points="${emaPts.join(" ")}" fill="none" stroke="#38BDF8" stroke-width="2.2"/>
       <polyline points="${riskPts.join(" ")}" fill="none" stroke="#EF4444" stroke-width="2.4"/>
+      ${dots}
     `;
   }
 
@@ -496,6 +538,11 @@
   });
 
   $("btn-refresh").addEventListener("click", () => refreshAll());
+  $("btn-bio-kill").addEventListener("click", () => {
+    const sid = $("session-select").value || state.selectedSession;
+    const sess = ((state.overview && state.overview.sessions) || []).find((s) => s.session_id === sid);
+    manualKillSession(sid, sess ? sess.user : "", sess ? sess.src_ip : "-");
+  });
   document.querySelectorAll(".nav-btn").forEach((b) => b.addEventListener("click", () => switchTab(b.dataset.tab)));
   $("session-select").addEventListener("change", () => loadBiometricTrace().catch(() => {}));
   $("siem-action-filter").addEventListener("change", () => loadSiemEvents().catch(() => {}));

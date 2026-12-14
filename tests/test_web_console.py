@@ -175,3 +175,44 @@ def test_web_bounded_tail_reader_and_threshold_ordering():
         cfg = r.json()["config"]
         assert cfg["reinforcement_learning"]["terminate_threshold"] >= cfg["model"]["anomaly_threshold"]
 
+
+def test_web_manual_session_terminate_rbac_and_audit_log():
+    """Verifies manual SIGKILL button enforces RBAC (403 analyst / 200 admin) and logs SIEM audit."""
+    with tempfile.TemporaryDirectory() as tmpdir:
+        client = _make_test_client(tmpdir)
+        client.app.state.bridge.session_mgr.is_linux = False
+
+        # Analyst cannot terminate sessions
+        client.post("/api/auth/login", json={"username": "analyst", "password": "sentinel-analyst"})
+        assert client.post("/api/sessions/sess_ardaozcan_4001/terminate", json={"user": "ardaozcan"}).status_code == 403
+
+        # Engineer can terminate valid session and audit event is written to alerts.json
+        client.post("/api/auth/logout")
+        client.post("/api/auth/login", json={"username": "admin", "password": "sentinel-admin"})
+        assert client.post("/api/sessions/invalid_id/terminate", json={"user": "ardaozcan"}).status_code == 400
+
+        r = client.post(
+            "/api/sessions/sess_ardaozcan_4001/terminate",
+            json={"user": "ardaozcan", "src_ip": "10.0.2.2"},
+        )
+        assert r.status_code == 200
+        assert r.json()["ok"] is True
+
+        siem = client.get("/api/siem/events?limit=10").json()
+        assert siem["events"][0]["defense_event"] == "manual_soc_mitigation"
+        assert siem["events"][0]["extra"]["operator"] == "admin"
+
+
+def test_web_overview_includes_live_policy_summary_and_favicon():
+    """Verifies dynamic threshold payload in /api/overview and silent 204 /favicon.ico."""
+    with tempfile.TemporaryDirectory() as tmpdir:
+        client = _make_test_client(tmpdir)
+        assert client.get("/favicon.ico").status_code == 204
+
+        client.post("/api/auth/login", json={"username": "admin", "password": "sentinel-admin"})
+        ov = client.get("/api/overview").json()
+        assert ov["policy_summary"]["anomaly_threshold"] == 0.75
+        assert ov["policy_summary"]["thinking_pause_ms"] == 2000
+        assert "live_sessions" in ov["kpis"]
+
+

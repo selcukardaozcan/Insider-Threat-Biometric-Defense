@@ -78,10 +78,11 @@ def cmd_status(args):
     print(f"  Kaynak Kullanımı: RAM {mem_mb:.1f} MB (< 512 MB) | CPU Kotası: {kv.get('CPUQuotaPerSecUSec', '50ms')} (%5)")
     print(f"  Sensör Soketi   : /var/run/insider_sensor.sock [{sock_ok}]")
 
-    # 2. SIEM & Auditd
+    # 2. SIEM, Auditd & Web UI Daemon
     audit_st = _capture(["systemctl", "is-active", "auditd"]) or "inactive"
     wazuh_st = _capture(["systemctl", "is-active", "wazuh-manager"]) or "not-installed"
-    print(f"  auditd / Wazuh  : auditd={audit_st} | wazuh-manager={wazuh_st}")
+    ui_st = _capture(["systemctl", "is-active", "insider-defense-ui.service"]) or "inactive"
+    print(f"  auditd / Wazuh  : auditd={audit_st} | wazuh-manager={wazuh_st} | web-ui={ui_st}")
 
     # 3. Enrolled Multi-User Profiles
     profiles = []
@@ -237,6 +238,12 @@ def cmd_logs(args):
 
 
 def cmd_ui(args):
+    if args.stop:
+        _require_root("ui --stop")
+        _run(["systemctl", "disable", "--now", "insider-defense-ui.service"])
+        print("[+] SENTINEL-AI Web Konsolu arka plan servisi durduruldu.")
+        return
+
     if args.set_password:
         import getpass
         from src.web.auth import AuthStore
@@ -260,12 +267,34 @@ def cmd_ui(args):
         print(f"    {sys.executable} -m pip install fastapi uvicorn httpx")
         sys.exit(1)
 
+    if args.daemon:
+        _require_root("ui --daemon")
+        tmpl_path = os.path.join(BASE_DIR, "config", "systemd", "insider-defense-ui.service")
+        target = "/etc/systemd/system/insider-defense-ui.service"
+        if not os.path.exists(tmpl_path):
+            print(f"[-] Şablon bulunamadı: {tmpl_path}")
+            sys.exit(1)
+        with open(tmpl_path, "r", encoding="utf-8") as f:
+            unit_txt = f.read()
+        unit_txt = unit_txt.replace("/opt/insider_defense", BASE_DIR)
+        unit_txt = unit_txt.replace("--host 127.0.0.1 --port 8443", f"--host {args.host} --port {args.port}")
+        with open(target, "w", encoding="utf-8", newline="\n") as f:
+            f.write(unit_txt)
+        _run(["systemctl", "daemon-reload"])
+        _run(["systemctl", "enable", "--now", "insider-defense-ui.service"])
+        _run(["systemctl", "restart", "insider-defense-ui.service"])
+        print(f"[+] SENTINEL-AI Web Konsolu 7/24 systemd servisi olarak başlatıldı: http://{args.host}:{args.port}")
+        print(f"[*] SSH Tüneli: ssh -N -L {args.port}:127.0.0.1:{args.port} <kullanici>@<sunucu-ip>")
+        print("[*] Durdurmak için: sudo insider-defense ui --stop")
+        return
+
     print("===================================================================")
     print("  SENTINEL-AI CANLI SOC WEB KONSOLU BAŞLATILIYOR")
     print("===================================================================")
     print(f"  Adres      : http://{args.host}:{args.port}")
     if args.host == "127.0.0.1":
-        print(f"  SSH Tüneli : ssh -L {args.port}:127.0.0.1:{args.port} <kullanici>@<sunucu-ip>")
+        print(f"  SSH Tüneli : ssh -N -L {args.port}:127.0.0.1:{args.port} <kullanici>@<sunucu-ip>")
+    print("  7/24 Mod   : sudo insider-defense ui --daemon")
     print("  Varsayılan : admin / sentinel-admin (Mühendis) | analyst / sentinel-analyst (Salt-Okunur)")
     print("  Parola Değ.: sudo insider-defense ui --set-password admin")
     print("===================================================================")
@@ -291,10 +320,12 @@ def cmd_test(args):
 
 def cmd_uninstall(args):
     _require_root("uninstall")
-    print("[*] insider-defense servisi, SSH kancası ve iptables zinciri kaldırılıyor...")
+    print("[*] insider-defense servisi, web paneli, SSH kancası ve iptables zinciri kaldırılıyor...")
     _run(["systemctl", "disable", "--now", "insider-defense.service"])
+    _run(["systemctl", "disable", "--now", "insider-defense-ui.service"])
     for path in (
         "/etc/systemd/system/insider-defense.service",
+        "/etc/systemd/system/insider-defense-ui.service",
         "/etc/profile.d/insider_defense_hook.sh",
         "/etc/audit/rules.d/insider_defense.rules",
         "/usr/local/bin/insider-defense",
@@ -360,6 +391,8 @@ def main():
     p_ui = sub.add_parser("ui", help="Launch live SENTINEL-AI SOC Web Console (FastAPI + SSE)")
     p_ui.add_argument("--host", default="127.0.0.1", help="Bind host (default 127.0.0.1; use SSH tunnel or 0.0.0.0)")
     p_ui.add_argument("--port", type=int, default=8443, help="Bind port (default 8443)")
+    p_ui.add_argument("--daemon", action="store_true", help="Install & run Web Console 7/24 as a systemd service")
+    p_ui.add_argument("--stop", action="store_true", help="Stop & disable the 7/24 Web Console systemd service")
     p_ui.add_argument("--set-password", default="", help="Change password for a web user (e.g. admin or analyst)")
     p_ui.set_defaults(func=cmd_ui)
 

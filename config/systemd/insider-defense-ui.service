@@ -1,0 +1,22 @@
+[Unit]
+Description=SENTINEL-AI SOC Live Web Console (FastAPI + SSE)
+After=network.target insider-defense.service
+Wants=insider-defense.service
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/opt/insider_defense
+ExecStart=/opt/insider_defense/venv/bin/python3 -m uvicorn src.web.app:app --host 127.0.0.1 --port 8443 --timeout-graceful-shutdown 2
+Restart=always
+RestartSec=3s
+
+Environment=PYTHONUNBUFFERED=1
+CPUAccounting=yes
+MemoryAccounting=yes
+CPUQuota=10%
+MemoryHigh=128M
+MemoryMax=192M
+
+[Install]
+WantedBy=multi-user.target

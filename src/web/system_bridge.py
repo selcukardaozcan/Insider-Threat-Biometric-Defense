@@ -22,6 +22,8 @@ from typing import Any, Dict, List, Optional
 import yaml
 
 from src.defense.firewall import FirewallManager
+from src.defense.session_manager import SessionManager
+from src.logging_siem.wazuh_logger import WazuhLogger
 
 
 WAZUH_RULE_MAP = {
@@ -92,6 +94,42 @@ class SystemBridge:
             whitelist_ips=fw_cfg.get("whitelist_ips", []),
             block_duration_minutes=fw_cfg.get("block_duration_minutes", 15.0),
         )
+        self.session_mgr = SessionManager()
+        self.logger = WazuhLogger(
+            log_file=self.resolve_alerts_file(),
+            socket_path=cfg.get("wazuh", {}).get("socket_path", ""),
+        )
+
+    @staticmethod
+    def _is_pid_alive(session_id: str) -> Optional[bool]:
+        pid = SessionManager.extract_pid(session_id)
+        if pid is None or platform.system().lower() != "linux":
+            return None
+        return os.path.exists(f"/proc/{pid}")
+
+    def terminate_session_manual(self, session_id: str, username: str = "", src_ip: str = "-", actor: str = "admin") -> Dict[str, Any]:
+        """Executes real surgical PID SIGKILL from SOC Web Console and logs SIEM audit record."""
+        if not session_id or not session_id.startswith("sess_"):
+            raise ValueError("Geçersiz oturum ID formatı.")
+        t0 = time.perf_counter()
+        ok = self.session_mgr.terminate_session(session_id, username=username or None)
+        latency_ms = (time.perf_counter() - t0) * 1000.0
+        self.logger.log_event(
+            event_type="manual_soc_mitigation",
+            user=username or "unknown",
+            session_id=session_id,
+            src_ip=src_ip or "-",
+            risk_score=1.0,
+            action_taken="TERMINATE_SESSION",
+            latency_ms=latency_ms,
+            extra={
+                "source": "soc_web_console",
+                "operator": actor,
+                "enforced": ok,
+                "defense_mode": "manual_soc",
+            },
+        )
+        return {"ok": ok, "session_id": session_id, "latency_ms": round(latency_ms, 2)}
 
     def resolve_alerts_file(self) -> str:
         if self._explicit_alerts_file:
@@ -390,8 +428,19 @@ class SystemBridge:
             }
 
         sessions = sorted(sessions_map.values(), key=lambda s: s["_order"], reverse=True)[:25]
+        live_count = 0
         for s in sessions:
             s.pop("_order", None)
+            alive = self._is_pid_alive(s["session_id"])
+            s["pid_alive"] = alive
+            if alive is True:
+                live_count += 1
+
+        cfg = self.get_config()
+        anomaly_thresh = float(cfg.get("model", {}).get("anomaly_threshold", 0.75))
+        thinking_pause_ms = int(cfg.get("feature_extraction", {}).get("thinking_pause_ms", 2000))
+        thinking_cap_ms = int(cfg.get("feature_extraction", {}).get("thinking_pause_cap_ms", 1200))
+
         latencies_sorted = sorted(latencies)
         median_lat = round(latencies_sorted[len(latencies_sorted) // 2], 2) if latencies_sorted else 0.0
         sla_pass_pct = round(
@@ -405,9 +454,15 @@ class SystemBridge:
 
         return {
             "health": health,
+            "policy_summary": {
+                "anomaly_threshold": anomaly_thresh,
+                "thinking_pause_ms": thinking_pause_ms,
+                "thinking_pause_cap_ms": thinking_cap_ms,
+            },
             "kpis": {
                 "total_events": len(events),
                 "active_sessions": len(sessions),
+                "live_sessions": live_count,
                 "terminations": action_counts["TERMINATE_SESSION"] + action_counts["ISOLATE_IP"],
                 "warnings": action_counts["AUDIT_INCREASE"] + action_counts["RATE_LIMIT"],
                 "blocked_ip_count": len(fw["blocked_ips"]),
